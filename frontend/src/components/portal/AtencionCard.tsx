@@ -61,6 +61,7 @@ export function AtencionCard({ a, compacta }: { a: Atencion; compacta?: boolean 
               {a.tipoLabel}
               {dias ? ` · ${dias} ${dias === 1 ? "día" : "días"}` : ""}
             </Badge>
+            {a.enCurso && <Badge tone="amber">Sin egreso</Badge>}
             {a.secciones.epicrisis && (
               <Badge tone="green">
                 <FileText className="size-3" /> Epicrisis

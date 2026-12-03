@@ -238,11 +238,17 @@ async function selectVisita(idEmpresa) {
   };
 }
 
+// Visita sin egreso (FECHAEGRESO NULL/0, o un valor de relleno anterior al ingreso): se publica igual, como en curso.
+function egresoValido(fechaEgresoClarion, fechaIngreso) {
+  const egreso = toIsoDate(fechaEgresoClarion);
+  return egreso && (!fechaIngreso || egreso >= fechaIngreso) ? egreso : null;
+}
+
 const mapVisita = (x) => ({
   numeroVisita: Number(x.NumeroVisita),
   fechaIngreso: x.FechaIngreso,
   horaIngreso: x.HoraIngreso,
-  fechaEgreso: toIsoDate(x.FechaEgresoClarion),
+  fechaEgreso: egresoValido(x.FechaEgresoClarion, x.FechaIngreso),
   clase: x.Clase || '',
   servicio: x.Servicio || null,
   centro: x.Centro || null,
@@ -563,6 +569,7 @@ module.exports = {
   abrirArchivoAdjunto,
   contextoPacsVisita,
   rutasCandidatas,
+  egresoValido,
   getPool,
   puedeLeer
 };

@@ -174,6 +174,7 @@ export function DetalleAtencion({ id }: { id: string }) {
           <div className="min-w-0">
             <div className="flex flex-wrap gap-1.5">
               <Badge tone="blue">{a.tipoLabel}</Badge>
+              {a.enCurso && <Badge tone="amber">Sin egreso</Badge>}
               {a.secciones.epicrisis && (
                 <Badge tone="green">
                   <FileText className="size-3" /> Epicrisis
@@ -186,7 +187,7 @@ export function DetalleAtencion({ id }: { id: string }) {
         </div>
         <div className="relative mt-6 grid grid-cols-2 gap-x-4 gap-y-5 border-t border-slate-100 pt-5 sm:grid-cols-3">
           <Dato icon={Building2} label="Clínica">{a.clinica.nombre}</Dato>
-          <Dato icon={CalendarDays} label={a.fechaEgreso ? "Ingreso / egreso" : "Fecha"}>
+          <Dato icon={CalendarDays} label={a.fechaEgreso ? "Ingreso / egreso" : a.enCurso ? "Ingreso" : "Fecha"}>
             {a.fechaEgreso ? `${a.fechaIngreso.slice(8, 10)}/${a.fechaIngreso.slice(5, 7)} – ${a.fechaEgreso.slice(8, 10)}/${a.fechaEgreso.slice(5, 7)}${dias ? ` (${dias} d)` : ""}` : `${a.fechaIngreso.slice(8, 10)}/${a.fechaIngreso.slice(5, 7)}/${a.fechaIngreso.slice(0, 4)}${a.horaIngreso ? ` · ${a.horaIngreso}` : ""}`}
           </Dato>
           <Dato icon={UserRound} label="Profesional">{a.profesional}</Dato>

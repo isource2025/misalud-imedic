@@ -27,6 +27,7 @@ export type Atencion = {
   fechaIngreso: string;
   horaIngreso: string | null;
   fechaEgreso: string | null;
+  enCurso: boolean;
   servicio: string | null;
   diagnostico: Diagnostico | null;
   secciones: { hcIngreso: boolean; epicrisis: boolean; adjuntos: number };

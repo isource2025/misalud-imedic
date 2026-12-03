@@ -28,6 +28,7 @@ function publicar(idCuenta, empresa, v) {
     fechaIngreso: v.fechaIngreso,
     horaIngreso: v.horaIngreso || null,
     fechaEgreso: v.fechaEgreso && v.fechaEgreso !== v.fechaIngreso ? v.fechaEgreso : null,
+    enCurso: !v.fechaEgreso,
     servicio: v.servicio || null,
     diagnostico: secciones.has('diagnostico') ? v.diagnostico : null,
     secciones: {
