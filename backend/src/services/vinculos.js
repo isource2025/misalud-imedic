@@ -17,7 +17,13 @@ function evaluarCandidato(cuenta, ficha) {
   const faltaSexo = !ficha.sexo || !cuenta.sexo || cuenta.sexo === 'X';
   const faltaFecha = !ficha.fechaNacimiento || !cuenta.fechaNacimiento;
 
-  if (!faltaSexo && ficha.sexo !== cuenta.sexo) return { estado: 'descartado', puntaje, motivo: 'Sexo no coincide' };
+  // El sexo mal cargado en la ficha es un error común de admisión; con DNI, fecha de nacimiento y nombre coincidiendo
+  // es la misma persona. Con menos evidencia, se descarta.
+  if (!faltaSexo && ficha.sexo !== cuenta.sexo) {
+    return !faltaFecha && ficha.fechaNacimiento === cuenta.fechaNacimiento && sim >= 0.8
+      ? { estado: 'confirmado', puntaje, motivo: 'DNI, fecha de nacimiento y nombre coinciden; sexo distinto en la ficha' }
+      : { estado: 'descartado', puntaje, motivo: 'Sexo no coincide' };
+  }
   if (!faltaFecha && ficha.fechaNacimiento !== cuenta.fechaNacimiento) {
     return { estado: 'descartado', puntaje, motivo: 'Fecha de nacimiento no coincide' };
   }
