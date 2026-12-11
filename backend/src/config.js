@@ -60,7 +60,13 @@ const schema = z.object({
   SMTP_FROM: z.string().optional(),
   EMAIL_TRANSPORT: z.enum(['auto', 'console']).default('auto'),
 
-  MOCK_CLINICA_CAIDA: z.string().optional()
+  MOCK_CLINICA_CAIDA: z.string().optional(),
+
+  // Clave para generar links de soporte. Si está vacía, el acceso de soporte queda apagado.
+  SUPPORT_ACCESS_KEY: z.string().optional(),
+  SOPORTE_LINK_MIN: z.coerce.number().int().default(15),
+  SOPORTE_SESION_MIN: z.coerce.number().int().default(30),
+  SOPORTE_IDLE_MIN: z.coerce.number().int().default(15)
 });
 
 function loadConfig(env = process.env) {
@@ -73,6 +79,10 @@ function loadConfig(env = process.env) {
 
   if (c.MOCK_MODE && c.NODE_ENV === 'production') {
     throw new Error('MOCK_MODE no puede usarse con NODE_ENV=production');
+  }
+
+  if (c.SUPPORT_ACCESS_KEY && c.SUPPORT_ACCESS_KEY.length < 24) {
+    throw new Error('SUPPORT_ACCESS_KEY debe tener al menos 24 caracteres');
   }
 
   const devSecret = (name) => {

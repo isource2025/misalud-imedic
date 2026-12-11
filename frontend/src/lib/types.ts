@@ -10,6 +10,7 @@ export type Cuenta = {
   identidadVerificada: boolean;
   metodoIdentidad: string | null;
   creadoEn: string;
+  sesionSoporte?: boolean;
 };
 
 export type TipoAtencion = "ambulatorio" | "internacion" | "hospital_dia" | "otro";

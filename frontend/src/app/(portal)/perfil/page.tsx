@@ -115,6 +115,9 @@ export default function PerfilPage() {
         )}
       </motion.section>
 
+      {cuenta?.sesionSoporte ? (
+        <Alert tone="info">En una sesión de soporte no se cambia el teléfono ni la contraseña de la cuenta.</Alert>
+      ) : (
       <div className="grid gap-6 lg:grid-cols-2">
         <motion.form variants={itemCascada} onSubmit={guardarTelefono} className="space-y-4 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
           <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
@@ -139,6 +142,7 @@ export default function PerfilPage() {
           </Button>
         </motion.form>
       </div>
+      )}
 
       <motion.div variants={itemCascada}>
         <Button variant="ghost" onClick={salir} className="text-red-600 hover:bg-red-50 hover:text-red-700">

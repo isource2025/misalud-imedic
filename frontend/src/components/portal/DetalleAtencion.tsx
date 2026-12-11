@@ -15,6 +15,7 @@ import { Skeleton, SkeletonText, Cargando } from "@/components/ui/Skeleton";
 import { api, mensajeError } from "@/lib/api";
 import { duracionDias, fechaLarga } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
+import { useSession } from "@/lib/session";
 import type { AdjuntosResponse, AtencionDetalle, Diagnostico, PacsEstudio, PacsResponse } from "@/lib/types";
 
 type Tab = "resumen" | "hc" | "diagnostico" | "epicrisis" | "adjuntos";
@@ -89,6 +90,8 @@ const Vacio = ({ children }: { children: ReactNode }) => (
 );
 
 export function DetalleAtencion({ id }: { id: string }) {
+  const { cuenta } = useSession();
+  const soporte = Boolean(cuenta?.sesionSoporte);
   const { data: a, error, cargando } = useApi<AtencionDetalle>(`/atenciones/${encodeURIComponent(id)}`);
   const adj = useApi<AdjuntosResponse>(a ? `/atenciones/${encodeURIComponent(id)}/adjuntos` : null);
   const pacs = useApi<PacsResponse>(a ? `/atenciones/${encodeURIComponent(id)}/pacs` : null);
@@ -200,17 +203,19 @@ export function DetalleAtencion({ id }: { id: string }) {
           >
             <Download className="size-4" /> Exportar PDF
           </button>
-          <button
-            onClick={() =>
-              setCompartir({
-                alcance: "pdf_atencion",
-                titulo: `Historia clínica · ${a.servicio || a.tipoLabel} · ${a.fechaIngreso}`,
-              })
-            }
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-slate-50 px-3.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
-          >
-            <Link2 className="size-4" /> Compartir historia
-          </button>
+          {!soporte && (
+            <button
+              onClick={() =>
+                setCompartir({
+                  alcance: "pdf_atencion",
+                  titulo: `Historia clínica · ${a.servicio || a.tipoLabel} · ${a.fechaIngreso}`,
+                })
+              }
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-slate-50 px-3.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              <Link2 className="size-4" /> Compartir historia
+            </button>
+          )}
         </div>
         {pdfError && (
           <div className="relative mt-3">
@@ -330,7 +335,7 @@ export function DetalleAtencion({ id }: { id: string }) {
           {tab === "adjuntos" && (
             <div className="space-y-8">
               <AdjuntosPanel {...adj} clinica={a.clinica.nombre} />
-              <PacsPanel {...pacs} clinica={a.clinica.nombre} onCompartir={compartirEstudio} embebido />
+              <PacsPanel {...pacs} clinica={a.clinica.nombre} onCompartir={soporte ? undefined : compartirEstudio} embebido />
               {!adj.cargando && !pacs.cargando && !cantAdjuntos && !cantPacs && (
                 <Vacio>Esta atención no tiene estudios, adjuntos ni imágenes PACS.</Vacio>
               )}

@@ -9,7 +9,7 @@ const compartir = require('../services/compartir');
 const logger = require('../lib/logger');
 const vinculos = require('../services/vinculos');
 const { auditar } = require('../services/audit');
-const { requireAuth, requireIdentidad } = require('../middleware/auth');
+const { requireAuth, requireIdentidad, bloquearSiSoporte } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const rl = require('../middleware/rateLimit');
 const s = require('./schemas');
@@ -179,6 +179,7 @@ router.get(
 
 router.post(
   '/atenciones/:id/compartir',
+  bloquearSiSoporte,
   rl.compartirCuenta,
   validate(s.compartir, 'body'),
   asyncHandler(async (req, res) => {
@@ -199,6 +200,7 @@ router.get(
 
 router.delete(
   '/compartidos/:id',
+  bloquearSiSoporte,
   rl.compartirCuenta,
   asyncHandler(async (req, res) => {
     await compartir.revocar(req.cuenta, req.params.id);
@@ -214,6 +216,7 @@ router.get(
 
 router.post(
   '/vinculos/buscar',
+  bloquearSiSoporte,
   rl.vinculosDni,
   asyncHandler(async (req, res) => {
     const resultado = await vinculos.buscar(req.cuenta, { auditar: (e) => auditar(req, e) });

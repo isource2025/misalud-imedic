@@ -17,7 +17,7 @@ export function TelefonoRequerido({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
 
-  if (!cuenta || cuenta.telefono) return <>{children}</>;
+  if (!cuenta || cuenta.telefono || cuenta.sesionSoporte) return <>{children}</>;
 
   async function guardar(e: FormEvent) {
     e.preventDefault();

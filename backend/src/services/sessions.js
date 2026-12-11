@@ -33,9 +33,9 @@ function verificarAccess(token) {
   }
 }
 
-function setCookies(res, { access, refresh }) {
+function setCookies(res, { access, refresh, maxAgeMs }) {
   res.cookie(COOKIE_AT, access, { ...baseCookie(), path: '/', maxAge: config.ACCESS_TOKEN_MIN * 60_000 });
-  res.cookie(COOKIE_RT, refresh, { ...baseCookie(), path: '/api/auth', maxAge: config.SESSION_MAX_HOURS * 3_600_000 });
+  res.cookie(COOKIE_RT, refresh, { ...baseCookie(), path: '/api/auth', maxAge: maxAgeMs || config.SESSION_MAX_HOURS * 3_600_000 });
   setCsrfCookie(res);
 }
 
@@ -49,32 +49,44 @@ function clearCookies(res) {
   res.clearCookie(COOKIE_RT, { ...baseCookie(), path: '/api/auth' });
 }
 
-async function crear(res, idCuenta, req) {
+async function crear(res, idCuenta, req, opciones = {}) {
   const sid = crypto.randomUUID();
   const refreshSecret = randomToken();
   const ahora = new Date();
+  const esSoporte = Boolean(opciones.esSoporte);
+  const vidaMs = esSoporte ? config.SOPORTE_SESION_MIN * 60_000 : config.SESSION_MAX_HOURS * 3_600_000;
   await getRepos().sesiones.crear({
     id: sid,
     idCuenta,
     refreshHash: sha256(refreshSecret),
     ultimaActividad: ahora,
-    expiraEn: new Date(ahora.getTime() + config.SESSION_MAX_HOURS * 3_600_000),
+    expiraEn: new Date(ahora.getTime() + vidaMs),
     ip: req.ip,
-    userAgent: req.get('user-agent')
+    userAgent: req.get('user-agent'),
+    esSoporte,
+    soporteActor: esSoporte ? String(opciones.soporteActor || '').slice(0, 80) : null,
+    idAccesoSoporte: esSoporte ? opciones.idAccesoSoporte || null : null
   });
-  setCookies(res, { access: firmarAccess(idCuenta, sid), refresh: `${sid}.${refreshSecret}` });
+  setCookies(res, {
+    access: firmarAccess(idCuenta, sid),
+    refresh: `${sid}.${refreshSecret}`,
+    maxAgeMs: esSoporte ? vidaMs : undefined
+  });
   return sid;
 }
 
-const inactiva = (s) => Date.now() - new Date(s.ultimaActividad).getTime() > config.SESSION_IDLE_MIN * 60_000;
+const inactiva = (s) => {
+  const limite = s.esSoporte ? config.SOPORTE_IDLE_MIN : config.SESSION_IDLE_MIN;
+  return Date.now() - new Date(s.ultimaActividad).getTime() > limite * 60_000;
+};
 
-/** Valida que la sesión del access token siga viva (permite revocación inmediata). */
+/** Valida que la sesión del access token siga viva (permite revocación inmediata). Devuelve la sesión o null. */
 async function validarSesion(sid, idCuenta) {
   const repos = getRepos();
   const s = await repos.sesiones.porId(sid);
-  if (!s || s.revocada || s.idCuenta !== idCuenta || new Date(s.expiraEn) < new Date() || inactiva(s)) return false;
+  if (!s || s.revocada || s.idCuenta !== idCuenta || new Date(s.expiraEn) < new Date() || inactiva(s)) return null;
   if (Date.now() - new Date(s.ultimaActividad).getTime() > 60_000) await repos.sesiones.tocar(sid, new Date());
-  return true;
+  return s;
 }
 
 async function refrescar(req, res) {
@@ -95,7 +107,8 @@ async function refrescar(req, res) {
   }
   const nuevo = randomToken();
   await repos.sesiones.rotar(sid, sha256(nuevo), new Date());
-  setCookies(res, { access: firmarAccess(s.idCuenta, sid), refresh: `${sid}.${nuevo}` });
+  const restante = s.esSoporte ? Math.max(1000, new Date(s.expiraEn).getTime() - Date.now()) : undefined;
+  setCookies(res, { access: firmarAccess(s.idCuenta, sid), refresh: `${sid}.${nuevo}`, maxAgeMs: restante });
   return s.idCuenta;
 }
 

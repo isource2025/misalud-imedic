@@ -56,5 +56,7 @@ module.exports = {
   codigoDni: porDni(5, 15),
   passwordDni: porDni(5, 60),
   identidadDni: porDni(5, 60),
-  vinculosDni: porDni(6, 60)
+  vinculosDni: porDni(6, 60),
+  soporteIp: porIp(30, 15),
+  soporteCanjeIp: porIp(20, 15)
 };

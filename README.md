@@ -99,6 +99,24 @@ Parte de la base de auth y del motor de emails de IOSCOR, sin sus fallas:
 
 Proyecto con *root directory* `frontend/` y `BACKEND_URL` apuntando al servicio de Railway.
 
+## Acceso de soporte
+
+Para entrar a una cuenta y revisar lo que ve el paciente:
+
+1. Cargá `SUPPORT_ACCESS_KEY` en el backend (mínimo 24 caracteres). Sin esa variable, el acceso de soporte queda apagado.
+2. Abrí `/soporte`, ingresá la clave, el DNI, tu nombre y el motivo. También podés consultar la cuenta antes de generar el link.
+3. El link (`/soporte/entrar/<token>`) vale 15 minutos por defecto (entre 5 y 60), se usa una sola vez y abre una sesión marcada como soporte.
+4. Esa sesión ve el portal de esa cuenta. No puede cambiar la contraseña, el teléfono ni la identidad, no vuelve a buscar vínculos y no crea ni revoca links compartidos. Dura 30 minutos y vence a los 15 sin actividad.
+5. Cada generación, canje y lectura clínica de esa sesión queda en la auditoría.
+
+Desde una terminal, contra el backend:
+
+```bash
+SUPPORT_ACCESS_KEY=... node backend/scripts/generar-acceso-soporte.js --url http://localhost:5010 --dni 30123456 --motivo "Paciente no ve la epicrisis" --por "Ana Soporte"
+```
+
+`--consultar` muestra el estado de la cuenta sin generar el link.
+
 ## Pendiente
 
 - El script S4 de iMedic deja `imHCI` en Fase 2, pero el MVP muestra la historia clínica de ingreso. Hasta que

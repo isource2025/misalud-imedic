@@ -13,9 +13,11 @@ import { api, mensajeError } from "@/lib/api";
 import { cantidadAtenciones, clinicasConAtenciones, SIN_ATENCIONES } from "@/lib/clinicas";
 import { fechaLarga, haceCuanto } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
+import { useSession } from "@/lib/session";
 import type { AtencionesResponse } from "@/lib/types";
 
 export default function ClinicasPage() {
+  const { cuenta } = useSession();
   const { data, error, cargando, recargar } = useApi<AtencionesResponse>("/atenciones");
   const [actualizando, setActualizando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -41,9 +43,11 @@ export default function ClinicasPage() {
           <h1 className="text-[32px] font-semibold tracking-tight">Mis clínicas</h1>
           <p className="mt-1 max-w-xl text-slate-500">Las clínicas iMedic donde te atendiste.</p>
         </div>
-        <Button variant="secondary" onClick={actualizar} loading={actualizando}>
-          {!actualizando && <RefreshCw className="size-4" />} Actualizar
-        </Button>
+        {!cuenta?.sesionSoporte && (
+          <Button variant="secondary" onClick={actualizar} loading={actualizando}>
+            {!actualizando && <RefreshCw className="size-4" />} Actualizar
+          </Button>
+        )}
       </motion.div>
 
       {aviso && <Alert tone="error">{aviso}</Alert>}

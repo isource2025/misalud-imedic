@@ -83,6 +83,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-[linear-gradient(180deg,#f5f8ff_0px,#ffffff_420px)]">
+      {cuenta?.sesionSoporte && (
+        <div className="bg-amber-50 px-5 py-2 text-center text-sm text-amber-950">
+          Sesión de soporte de {cuenta.nombreCompleto}. Estás viendo el portal de esta cuenta. Los cambios de datos de la cuenta están deshabilitados.
+        </div>
+      )}
       <header className="sticky top-0 z-40 border-b border-slate-100/80 bg-white/75 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-6 px-5">
           <Link href="/inicio" aria-label="Inicio">

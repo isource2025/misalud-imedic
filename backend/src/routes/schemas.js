@@ -66,6 +66,16 @@ module.exports = {
     desde: fechaIso.optional(),
     hasta: fechaIso.optional()
   }),
+  soporteCuenta: z.object({ dni }),
+  soporteAcceso: z.object({
+    dni,
+    motivo: z.string().trim().min(8, 'El motivo debe tener al menos 8 caracteres').max(200),
+    operador: z.string().trim().min(2, 'Indicá quién genera el acceso').max(80),
+    minutos: z.coerce.number().int().min(5).max(60).optional()
+  }),
+  soporteCanje: z.object({
+    token: z.string().trim().min(16).max(80)
+  }),
   compartir: z.object({
     alcance: z.enum(['pacs_estudio', 'adjunto', 'pdf_atencion']),
     recursoId: z.string().min(8).max(800).optional(),

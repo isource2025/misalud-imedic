@@ -2,7 +2,7 @@ const express = require('express');
 const auth = require('../services/auth');
 const sessions = require('../services/sessions');
 const { auditar } = require('../services/audit');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, bloquearSiSoporte } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const rl = require('../middleware/rateLimit');
 const s = require('./schemas');
@@ -91,11 +91,14 @@ router.post(
   })
 );
 
-router.get('/me', requireAuth, (req, res) => res.json({ cuenta: auth.cuentaPublica(req.cuenta) }));
+router.get('/me', requireAuth, (req, res) =>
+  res.json({ cuenta: { ...auth.cuentaPublica(req.cuenta), sesionSoporte: Boolean(req.sesion?.esSoporte) } })
+);
 
 router.post(
   '/identidad/verificar',
   requireAuth,
+  bloquearSiSoporte,
   rl.identidadDni,
   validate(s.identidad),
   asyncHandler(async (req, res) => {
@@ -130,6 +133,7 @@ router.post(
 router.put(
   '/password',
   requireAuth,
+  bloquearSiSoporte,
   rl.passwordDni,
   validate(s.cambiarPassword),
   asyncHandler(async (req, res) => {
@@ -143,6 +147,7 @@ router.put(
 router.put(
   '/contacto',
   requireAuth,
+  bloquearSiSoporte,
   validate(s.contacto),
   asyncHandler(async (req, res) => {
     const cuenta = await auth.actualizarContacto(req.cuenta, { telefono: req.body.telefono || null });

@@ -9,9 +9,10 @@ function createMemoryRepos() {
     empresas: new Map(),
     emails: new Map(),
     enlaces: new Map(),
+    accesosSoporte: new Map(),
     auditoria: []
   };
-  const seq = { cuentas: 0, codigos: 0, vinculos: 0, emails: 0, enlaces: 0 };
+  const seq = { cuentas: 0, codigos: 0, vinculos: 0, emails: 0, enlaces: 0, accesosSoporte: 0 };
   const now = () => new Date();
   const clone = (o) => (o ? { ...o } : null);
 
@@ -203,6 +204,29 @@ function createMemoryRepos() {
     }
   };
 
+  const accesosSoporte = {
+    async crear(data) {
+      const id = ++seq.accesosSoporte;
+      const row = { id, usadoEn: null, revocado: false, creadoEn: now(), ...data };
+      db.accesosSoporte.set(id, row);
+      return clone(row);
+    },
+    async porTokenHash(tokenHash) {
+      return clone([...db.accesosSoporte.values()].find((a) => a.tokenHash === tokenHash));
+    },
+    async revocarPendientes(idCuenta) {
+      for (const row of db.accesosSoporte.values()) {
+        if (row.idCuenta === idCuenta && !row.usadoEn && !row.revocado) row.revocado = true;
+      }
+    },
+    async consumir(tokenHash) {
+      const row = [...db.accesosSoporte.values()].find((a) => a.tokenHash === tokenHash);
+      if (!row || row.usadoEn || row.revocado || row.expiraEn <= now()) return null;
+      row.usadoEn = now();
+      return clone(row);
+    }
+  };
+
   const auditoria = {
     async registrar(evento) {
       db.auditoria.push({ fecha: now(), ...evento });
@@ -210,7 +234,7 @@ function createMemoryRepos() {
     }
   };
 
-  return { kind: 'memory', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, auditoria, _db: db };
+  return { kind: 'memory', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, _db: db };
 }
 
 module.exports = { createMemoryRepos };

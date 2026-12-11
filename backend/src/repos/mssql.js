@@ -36,6 +36,21 @@ const CUENTA_PATCH = {
   estado: ['Estado', sql.VarChar(20)]
 };
 
+function filaAcceso(x) {
+  if (!x) return null;
+  return {
+    id: Number(x.Id),
+    tokenHash: x.TokenHash,
+    idCuenta: Number(x.IdCuenta),
+    motivo: x.Motivo,
+    creadoPor: x.CreadoPor,
+    expiraEn: x.ExpiraEn,
+    usadoEn: x.UsadoEn,
+    revocado: Boolean(x.Revocado),
+    creadoEn: x.CreadoEn
+  };
+}
+
 function createMssqlRepos() {
   const req = async () => (await getPortalPool()).request();
 
@@ -123,13 +138,16 @@ function createMssqlRepos() {
         .input('exp', sql.DateTime2(0), s.expiraEn)
         .input('ip', sql.VarChar(64), s.ip || null)
         .input('agent', sql.NVarChar(300), (s.userAgent || '').slice(0, 300) || null)
-        .query(`INSERT INTO dbo.Sesiones (Id, IdCuenta, RefreshHash, UltimaActividad, ExpiraEn, Ip, UserAgent)
-                VALUES (@id, @c, @h, @ua, @exp, @ip, @agent)`);
+        .input('soporte', sql.Bit, s.esSoporte ? 1 : 0)
+        .input('actor', sql.NVarChar(80), s.soporteActor || null)
+        .input('acceso', sql.BigInt, s.idAccesoSoporte || null)
+        .query(`INSERT INTO dbo.Sesiones (Id, IdCuenta, RefreshHash, UltimaActividad, ExpiraEn, Ip, UserAgent, EsSoporte, SoporteActor, IdAccesoSoporte)
+                VALUES (@id, @c, @h, @ua, @exp, @ip, @agent, @soporte, @actor, @acceso)`);
     },
     async porId(id) {
       const r = await (await req())
         .input('id', sql.UniqueIdentifier, id)
-        .query('SELECT Id, IdCuenta, RefreshHash, UltimaActividad, ExpiraEn, Revocada FROM dbo.Sesiones WHERE Id = @id');
+        .query('SELECT Id, IdCuenta, RefreshHash, UltimaActividad, ExpiraEn, Revocada, EsSoporte, SoporteActor, IdAccesoSoporte FROM dbo.Sesiones WHERE Id = @id');
       const x = r.recordset[0];
       return x
         ? {
@@ -138,7 +156,10 @@ function createMssqlRepos() {
             refreshHash: x.RefreshHash,
             ultimaActividad: x.UltimaActividad,
             expiraEn: x.ExpiraEn,
-            revocada: Boolean(x.Revocada)
+            revocada: Boolean(x.Revocada),
+            esSoporte: Boolean(x.EsSoporte),
+            soporteActor: x.SoporteActor || null,
+            idAccesoSoporte: x.IdAccesoSoporte == null ? null : Number(x.IdAccesoSoporte)
           }
         : null;
     },
@@ -368,6 +389,44 @@ function createMssqlRepos() {
     }
   };
 
+  const accesosSoporte = {
+    async crear(d) {
+      const r = await (await req())
+        .input('th', sql.Char(64), d.tokenHash)
+        .input('c', sql.BigInt, d.idCuenta)
+        .input('m', sql.NVarChar(200), d.motivo)
+        .input('p', sql.NVarChar(80), d.creadoPor)
+        .input('exp', sql.DateTime2(0), d.expiraEn)
+        .input('ip', sql.VarChar(64), d.ip || null)
+        .query(`INSERT INTO dbo.AccesosSoporte (TokenHash, IdCuenta, Motivo, CreadoPor, ExpiraEn, Ip)
+                OUTPUT INSERTED.Id, INSERTED.CreadoEn
+                VALUES (@th, @c, @m, @p, @exp, @ip)`);
+      return { id: Number(r.recordset[0].Id), usadoEn: null, revocado: false, creadoEn: r.recordset[0].CreadoEn, ...d };
+    },
+    async porTokenHash(tokenHash) {
+      const r = await (await req())
+        .input('th', sql.Char(64), tokenHash)
+        .query(`SELECT Id, TokenHash, IdCuenta, Motivo, CreadoPor, ExpiraEn, UsadoEn, Revocado, CreadoEn
+                FROM dbo.AccesosSoporte WHERE TokenHash = @th`);
+      return filaAcceso(r.recordset[0]);
+    },
+    async revocarPendientes(idCuenta) {
+      await (await req())
+        .input('c', sql.BigInt, idCuenta)
+        .query('UPDATE dbo.AccesosSoporte SET Revocado = 1 WHERE IdCuenta = @c AND UsadoEn IS NULL AND Revocado = 0');
+    },
+    async consumir(tokenHash) {
+      const r = await (await req())
+        .input('th', sql.Char(64), tokenHash)
+        .query(`UPDATE dbo.AccesosSoporte
+                SET UsadoEn = SYSUTCDATETIME()
+                OUTPUT INSERTED.Id, INSERTED.TokenHash, INSERTED.IdCuenta, INSERTED.Motivo, INSERTED.CreadoPor,
+                       INSERTED.ExpiraEn, INSERTED.UsadoEn, INSERTED.Revocado, INSERTED.CreadoEn
+                WHERE TokenHash = @th AND UsadoEn IS NULL AND Revocado = 0 AND ExpiraEn > SYSUTCDATETIME()`);
+      return filaAcceso(r.recordset[0]);
+    }
+  };
+
   const auditoria = {
     async registrar({ idCuenta, accion, idEmpresa, recurso, ip, resultado }) {
       await (await req())
@@ -381,7 +440,7 @@ function createMssqlRepos() {
     }
   };
 
-  return { kind: 'mssql', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, auditoria };
+  return { kind: 'mssql', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria };
 }
 
 module.exports = { createMssqlRepos };

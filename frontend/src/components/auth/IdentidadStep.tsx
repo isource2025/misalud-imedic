@@ -9,11 +9,13 @@ import { Skeleton, Cargando } from "@/components/ui/Skeleton";
 import { api, mensajeError } from "@/lib/api";
 import { cantidadAtenciones, clinicasConAtenciones, SIN_ATENCIONES } from "@/lib/clinicas";
 import { fechaLarga, formatearDni } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import type { AtencionesResponse, Cuenta } from "@/lib/types";
 
 const MENSAJES = ["Consultando RENAPER…", "Comparando tus datos…", "Buscando tus atenciones en las clínicas…"];
 
 export function IdentidadStep({ dni, onListo }: { dni: string; onListo: () => void }) {
+  const { cuenta } = useSession();
   const [estado, setEstado] = useState<"inicio" | "verificando" | "listo">("inicio");
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<AtencionesResponse | null>(null);
@@ -58,6 +60,11 @@ export function IdentidadStep({ dni, onListo }: { dni: string; onListo: () => vo
               <Fingerprint className="size-9" />
             </span>
           </div>
+          {cuenta?.sesionSoporte && (
+            <div className="mb-4">
+              <Alert tone="info">Sesión de soporte. Esta cuenta todavía no validó la identidad, y ese paso lo completa el paciente.</Alert>
+            </div>
+          )}
           <h1 className="text-center text-[28px] font-semibold tracking-tight">Validá tu identidad</h1>
           <p className="mt-2 text-center text-slate-500">
             Consultamos RENAPER con tu DNI <b className="font-semibold text-ink">{formatearDni(dni)}</b> para confirmar que sos vos antes de mostrarte
