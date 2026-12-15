@@ -1,6 +1,5 @@
-// Acceso de soporte: un operador autorizado genera un link de un solo uso y entra a la cuenta
-// del paciente para ver lo mismo que ve esa persona. El link vence, se guarda hasheado y la
-// sesión que abre queda marcada como soporte (solo lectura de la cuenta).
+// Acceso de soporte: consulta y gestión de cuentas, más links de un solo uso para entrar
+// a ver lo mismo que el paciente. La clave SUPPORT_ACCESS_KEY autentica al operador.
 const crypto = require('crypto');
 const { config } = require('../config');
 const { getRepos } = require('../repos');
@@ -37,31 +36,138 @@ function frontBase() {
 
 function cuentaSoporte(c) {
   return {
+    id: c.id,
     dni: c.dni,
     nombreCompleto: c.nombreCompleto,
+    sexo: c.sexo,
     email: c.email,
+    telefono: c.telefono || null,
+    fechaNacimiento: c.fechaNacimiento || null,
     estado: c.estado,
     emailVerificado: Boolean(c.emailVerificadoEn),
     identidadVerificada: Boolean(c.identidadVerificadaEn),
+    metodoIdentidad: c.metodoIdentidad || null,
     tieneTelefono: Boolean(c.telefono),
     creadoEn: c.creadoEn
   };
 }
 
-async function buscarCuenta(dniRaw) {
+async function buscarCuentaPorDni(dniRaw) {
   const dni = normalizeDni(dniRaw);
   if (!/^\d{7,9}$/.test(dni)) throw badRequest('El DNI debe tener entre 7 y 9 dígitos.', 'VALIDACION');
-  const cuenta = await getRepos().cuentas.porDni(dni);
-  if (!cuenta) throw notFound('No hay una cuenta con ese DNI.', 'CUENTA_NO_ENCONTRADA');
+  const cuentas = await getRepos().cuentas.porDniTodos(dni);
+  if (!cuentas.length) throw notFound('No hay una cuenta con ese DNI.', 'CUENTA_NO_ENCONTRADA');
+  return cuentas;
+}
+
+async function buscarCuentaPorId(id) {
+  const cuenta = await getRepos().cuentas.porId(Number(id));
+  if (!cuenta) throw notFound('No hay una cuenta con ese id.', 'CUENTA_NO_ENCONTRADA');
   return cuenta;
 }
 
-async function consultar(dniRaw) {
-  return { cuenta: cuentaSoporte(await buscarCuenta(dniRaw)) };
+async function consultar({ dni, email } = {}) {
+  const repos = getRepos();
+  const filtro = {};
+  if (dni) filtro.dni = normalizeDni(dni);
+  if (email) filtro.email = String(email).trim().toLowerCase();
+  if (!filtro.dni && !filtro.email) throw badRequest('Indicá DNI o email.', 'VALIDACION');
+
+  const cuentas = await repos.cuentas.buscar(filtro);
+  if (!cuentas.length) throw notFound('No hay una cuenta con esos datos.', 'CUENTA_NO_ENCONTRADA');
+
+  // Compatibilidad: si hay una sola, también devolvemos `cuenta`.
+  const lista = cuentas.map(cuentaSoporte);
+  return { cuentas: lista, cuenta: lista.length === 1 ? lista[0] : null };
 }
 
-async function crearAcceso({ dni, motivo, operador, minutos }, req) {
-  const cuenta = await buscarCuenta(dni);
+async function actualizarCuenta(id, cambios) {
+  const repos = getRepos();
+  const cuenta = await buscarCuentaPorId(id);
+  const patch = {};
+
+  if (cambios.email != null) {
+    const email = String(cambios.email).trim().toLowerCase();
+    if (await repos.cuentas.existeEmailVerificado(email, cuenta.id)) {
+      throw badRequest('Ese email ya está verificado en otra cuenta.', 'EMAIL_EN_USO');
+    }
+    patch.email = email;
+    // Si cambia el email, hay que volver a verificar salvo que el operador lo marque verificado.
+    if (cambios.emailVerificado !== true && email !== cuenta.email.toLowerCase()) {
+      patch.emailVerificadoEn = null;
+    }
+  }
+  if (cambios.nombreCompleto != null) patch.nombreCompleto = String(cambios.nombreCompleto).trim().replace(/\s+/g, ' ');
+  if (cambios.sexo != null) patch.sexo = cambios.sexo;
+  if (cambios.telefono !== undefined) patch.telefono = cambios.telefono || null;
+  if (cambios.estado != null) patch.estado = cambios.estado;
+  if (cambios.fechaNacimiento !== undefined) patch.fechaNacimiento = cambios.fechaNacimiento || null;
+
+  if (cambios.emailVerificado === true) patch.emailVerificadoEn = cuenta.emailVerificadoEn || new Date();
+  if (cambios.emailVerificado === false) patch.emailVerificadoEn = null;
+
+  if (cambios.identidadVerificada === true) {
+    patch.identidadVerificadaEn = cuenta.identidadVerificadaEn || new Date();
+    if (!cuenta.metodoIdentidad) patch.metodoIdentidad = 'soporte';
+  }
+  if (cambios.identidadVerificada === false) {
+    patch.identidadVerificadaEn = null;
+    patch.metodoIdentidad = null;
+  }
+
+  if (!Object.keys(patch).length) throw badRequest('No hay cambios para aplicar.', 'VALIDACION');
+
+  const actualizada = await repos.cuentas.actualizar(cuenta.id, patch);
+  if (patch.estado === 'bloqueada') await repos.sesiones.revocarTodas(cuenta.id);
+
+  return { cuenta: cuentaSoporte(actualizada) };
+}
+
+async function setPassword(id, password) {
+  const repos = getRepos();
+  const cuenta = await buscarCuentaPorId(id);
+  await repos.cuentas.actualizar(cuenta.id, { passwordHash: await auth.hashPassword(password) });
+  await repos.sesiones.revocarTodas(cuenta.id);
+  return { ok: true, cuenta: cuentaSoporte(await repos.cuentas.porId(cuenta.id)) };
+}
+
+async function crearCuenta(datos) {
+  const repos = getRepos();
+  const dni = normalizeDni(datos.dni);
+  const email = String(datos.email).trim().toLowerCase();
+  if (await repos.cuentas.existeEmailVerificado(email)) {
+    throw badRequest('Ese email ya está verificado en otra cuenta.', 'EMAIL_EN_USO');
+  }
+  const misma = (await repos.cuentas.porDniTodos(dni)).find((c) => c.email.toLowerCase() === email);
+  if (misma) throw badRequest('Ya existe una cuenta con ese DNI y email.', 'CUENTA_EXISTENTE');
+
+  const creada = await repos.cuentas.crear({
+    dni,
+    sexo: datos.sexo,
+    nombreCompleto: String(datos.nombreCompleto).trim().replace(/\s+/g, ' '),
+    email,
+    telefono: datos.telefono || null,
+    passwordHash: await auth.hashPassword(datos.password)
+  });
+  const patch = {};
+  if (datos.emailVerificado) patch.emailVerificadoEn = new Date();
+  const cuenta = Object.keys(patch).length ? await repos.cuentas.actualizar(creada.id, patch) : creada;
+  return { cuenta: cuentaSoporte(cuenta) };
+}
+
+async function crearAcceso({ dni, idCuenta, motivo, operador, minutos }, req) {
+  let cuenta;
+  if (idCuenta) {
+    cuenta = await buscarCuentaPorId(idCuenta);
+  } else {
+    const mismas = await buscarCuentaPorDni(dni);
+    if (mismas.length > 1) {
+      throw badRequest('Hay varias cuentas con ese DNI. Elegí una por id.', 'CUENTA_AMBIGUA', {
+        cuentas: mismas.map(cuentaSoporte)
+      });
+    }
+    cuenta = mismas[0];
+  }
   if (cuenta.estado !== 'activa') {
     throw badRequest('La cuenta no está activa.', 'CUENTA_INACTIVA');
   }
@@ -129,4 +235,14 @@ async function canjear(tokenRaw, req, res) {
   };
 }
 
-module.exports = { habilitado, exigirClave, consultar, crearAcceso, canjear, claveValida };
+module.exports = {
+  habilitado,
+  exigirClave,
+  consultar,
+  actualizarCuenta,
+  setPassword,
+  crearCuenta,
+  crearAcceso,
+  canjear,
+  claveValida
+};

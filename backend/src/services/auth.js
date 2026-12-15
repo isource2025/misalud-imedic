@@ -9,7 +9,43 @@ const outbox = require('./email/outbox');
 const { getRenaperProvider } = require('./identidad/renaper');
 const vinculos = require('./vinculos');
 const { normalizeDni, nameSimilarity, maskEmail } = require('../lib/text');
+const { sealId, openId } = require('../lib/crypto');
 const { HttpError, unprocessable, forbidden } = require('../lib/errors');
+
+const SELECCION_MIN = 15;
+
+function esEmail(valor) {
+  return String(valor || '').includes('@');
+}
+
+function opcionCuenta(c) {
+  return {
+    seleccion: sealId({ t: 'sel', id: c.id, exp: Date.now() + SELECCION_MIN * 60_000 }),
+    nombreCompleto: c.nombreCompleto,
+    emailEnmascarado: maskEmail(c.email),
+    emailVerificado: Boolean(c.emailVerificadoEn)
+  };
+}
+
+async function resolverCuentasPorIdentificador(identificador) {
+  const raw = String(identificador || '').trim();
+  if (!raw) return [];
+  if (esEmail(raw)) {
+    const cuenta = await getRepos().cuentas.porEmail(raw.toLowerCase());
+    return cuenta ? [cuenta] : [];
+  }
+  return getRepos().cuentas.porDniTodos(normalizeDni(raw));
+}
+
+function cuentaDesdeSeleccion(seleccion, candidatas) {
+  const payload = openId(seleccion);
+  if (!payload || payload.t !== 'sel' || !payload.id || Number(payload.exp) < Date.now()) {
+    throw new HttpError(400, 'SELECCION_INVALIDA', 'La elección de cuenta venció. Volvé a ingresar.');
+  }
+  const cuenta = candidatas.find((c) => c.id === Number(payload.id));
+  if (!cuenta) throw new HttpError(400, 'SELECCION_INVALIDA', 'Esa cuenta no corresponde al DNI o email ingresado.');
+  return cuenta;
+}
 
 const ARGON_OPTS = { type: argon2.argon2id, memoryCost: 19_456, timeCost: 2, parallelism: 1 };
 let dummyHash = null;
@@ -64,13 +100,20 @@ async function registrar(datos) {
   const repos = getRepos();
   const dni = normalizeDni(datos.dni);
   const email = datos.email.trim().toLowerCase();
-  const existente = await repos.cuentas.porDni(dni);
+  const mismas = await repos.cuentas.porDniTodos(dni);
+  const existenteMismoEmail = mismas.find((c) => c.email.toLowerCase() === email);
+  const verificada = mismas.find((c) => c.emailVerificadoEn);
 
-  if (existente?.emailVerificadoEn) {
-    await outbox.encolar(existente.email, 'registro-existente', { nombre: primerNombre(existente.nombreCompleto) });
+  // Si ya hay cuenta verificada con ese DNI y el email no coincide, no revelamos datos: avisamos al dueño.
+  if (verificada && !existenteMismoEmail) {
+    await outbox.encolar(verificada.email, 'registro-existente', { nombre: primerNombre(verificada.nombreCompleto) });
     return RESPUESTA_REGISTRO;
   }
-  if (await repos.cuentas.existeEmailVerificado(email, existente?.id)) {
+  if (existenteMismoEmail?.emailVerificadoEn) {
+    await outbox.encolar(existenteMismoEmail.email, 'registro-existente', { nombre: primerNombre(existenteMismoEmail.nombreCompleto) });
+    return RESPUESTA_REGISTRO;
+  }
+  if (await repos.cuentas.existeEmailVerificado(email, existenteMismoEmail?.id)) {
     throw new HttpError(409, 'EMAIL_EN_USO', 'Ese email ya está asociado a otra cuenta.');
   }
 
@@ -82,21 +125,33 @@ async function registrar(datos) {
     passwordHash: await hashPassword(datos.password)
   };
   // Un registro sin email verificado no da acceso a nada: se puede rehacer.
-  const cuenta = existente ? await repos.cuentas.actualizar(existente.id, fields) : await repos.cuentas.crear({ dni, ...fields });
+  const cuenta = existenteMismoEmail
+    ? await repos.cuentas.actualizar(existenteMismoEmail.id, fields)
+    : await repos.cuentas.crear({ dni, ...fields });
   const codigo = await enviarCodigo(cuenta, 'verificar');
   return { ...RESPUESTA_REGISTRO, ...demo(codigo) };
 }
 
-async function reenviarCodigoEmail(dni) {
-  const cuenta = await getRepos().cuentas.porDni(normalizeDni(dni));
+async function reenviarCodigoEmail(identificador) {
+  const candidatas = await resolverCuentasPorIdentificador(identificador);
+  const cuenta = candidatas.find((c) => !c.emailVerificadoEn) || candidatas[0];
   let codigo = null;
   if (cuenta && !cuenta.emailVerificadoEn) codigo = await enviarCodigo(cuenta, 'verificar');
   return { ok: true, mensaje: 'Si corresponde, te enviamos un código nuevo.', ...demo(codigo) };
 }
 
-async function verificarEmail(dni, codigo) {
+async function verificarEmail(identificador, codigo, seleccion) {
   const repos = getRepos();
-  const cuenta = await repos.cuentas.porDni(normalizeDni(dni));
+  const candidatas = await resolverCuentasPorIdentificador(identificador);
+  let cuenta = null;
+  if (seleccion) cuenta = cuentaDesdeSeleccion(seleccion, candidatas);
+  else if (candidatas.length === 1) cuenta = candidatas[0];
+  else if (candidatas.length > 1) {
+    throw new HttpError(409, 'CUENTA_AMBIGUA', 'Hay más de una cuenta con ese DNI. Elegí cuál verificar.', {
+      requiereSeleccion: true,
+      opciones: candidatas.map(opcionCuenta)
+    });
+  }
   if (!cuenta || cuenta.emailVerificadoEn || !(await codes.verificar(cuenta.id, 'verificar', codigo))) {
     throw new HttpError(400, 'CODIGO_INVALIDO', 'El código es incorrecto o venció. Pedí uno nuevo.');
   }
@@ -106,8 +161,21 @@ async function verificarEmail(dni, codigo) {
   return repos.cuentas.actualizar(cuenta.id, { emailVerificadoEn: new Date() });
 }
 
-async function login(dni, password) {
-  const cuenta = await getRepos().cuentas.porDni(normalizeDni(dni));
+/**
+ * Login por DNI. Si hay varias cuentas con el mismo DNI y no eligieron cuál, devolvemos opciones.
+ */
+async function login({ dni, password, seleccion } = {}) {
+  const candidatas = await getRepos().cuentas.porDniTodos(normalizeDni(dni));
+
+  if (!seleccion && candidatas.length > 1) {
+    return {
+      requiereSeleccion: true,
+      opciones: candidatas.map(opcionCuenta),
+      mensaje: 'Hay más de una cuenta con este DNI. Elegí cuál es la tuya.'
+    };
+  }
+
+  const cuenta = seleccion ? cuentaDesdeSeleccion(seleccion, candidatas) : candidatas[0] || null;
   if (!(await passwordValida(cuenta, password)) || cuenta.estado !== 'activa') {
     throw new HttpError(401, 'CREDENCIALES_INVALIDAS', 'DNI o contraseña incorrectos.');
   }
@@ -118,16 +186,38 @@ async function login(dni, password) {
   return { cuenta, requiereVerificacionEmail: false };
 }
 
-async function olvidePassword(dni) {
-  const cuenta = await getRepos().cuentas.porDni(normalizeDni(dni));
+async function olvidePassword(identificador, seleccion) {
+  const candidatas = await resolverCuentasPorIdentificador(identificador);
+  if (!seleccion && candidatas.length > 1 && !esEmail(identificador)) {
+    return {
+      ok: true,
+      requiereSeleccion: true,
+      opciones: candidatas.map(opcionCuenta),
+      mensaje: 'Hay más de una cuenta con este DNI. Elegí cuál es la tuya.'
+    };
+  }
+  const cuenta = seleccion ? cuentaDesdeSeleccion(seleccion, candidatas) : candidatas[0] || null;
   let codigo = null;
   if (cuenta?.emailVerificadoEn && cuenta.estado === 'activa') codigo = await enviarCodigo(cuenta, 'reset');
-  return { ok: true, mensaje: 'Si el DNI tiene una cuenta, te enviamos un código al email registrado.', ...demo(codigo) };
+  return {
+    ok: true,
+    mensaje: 'Si hay una cuenta con esos datos, te enviamos un código al email registrado.',
+    ...demo(codigo)
+  };
 }
 
-async function resetPassword(dni, codigo, password) {
+async function resetPassword(identificador, codigo, password, seleccion) {
   const repos = getRepos();
-  const cuenta = await repos.cuentas.porDni(normalizeDni(dni));
+  const candidatas = await resolverCuentasPorIdentificador(identificador);
+  let cuenta = null;
+  if (seleccion) cuenta = cuentaDesdeSeleccion(seleccion, candidatas);
+  else if (candidatas.length === 1) cuenta = candidatas[0];
+  else if (candidatas.length > 1) {
+    throw new HttpError(409, 'CUENTA_AMBIGUA', 'Hay más de una cuenta con ese DNI. Elegí cuál restablecer.', {
+      requiereSeleccion: true,
+      opciones: candidatas.map(opcionCuenta)
+    });
+  }
   if (!cuenta || !(await codes.verificar(cuenta.id, 'reset', codigo))) {
     throw new HttpError(400, 'CODIGO_INVALIDO', 'El código es incorrecto o venció. Pedí uno nuevo.');
   }
@@ -214,5 +304,7 @@ module.exports = {
   verificarIdentidad,
   cuentaPublica,
   hashPassword,
-  METODOS_IDENTIDAD
+  METODOS_IDENTIDAD,
+  resolverCuentasPorIdentificador,
+  opcionCuenta
 };

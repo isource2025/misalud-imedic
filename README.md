@@ -26,6 +26,7 @@ cd frontend && npm install && npm run dev
 
 - **Cuenta demo:** DNI `30123456`, contraseña `MiSalud2026!`. Tiene fichas en Güemes (dos fichas duplicadas)
   y en Sarmiento, más un homónimo descartado.
+- **Soporte local:** `SUPPORT_ACCESS_KEY=clave-de-soporte-para-tests-ok npm run mock` y abrí `/soporte`.
 - **Registro:** cualquier DNI que no termine en 0 (los que terminan en 0 simulan "RENAPER no lo encontró").
   El código de verificación aparece en pantalla y en la consola del backend. Al validar la identidad, el mock
   crea fichas de ejemplo en ambas clínicas para que el portal tenga datos.
@@ -99,15 +100,18 @@ Parte de la base de auth y del motor de emails de IOSCOR, sin sus fallas:
 
 Proyecto con *root directory* `frontend/` y `BACKEND_URL` apuntando al servicio de Railway.
 
-## Acceso de soporte
+## Acceso de soporte y gestión de cuentas
 
-Para entrar a una cuenta y revisar lo que ve el paciente:
+En `/soporte`, con la clave de soporte podés **gestionar cuentas** (no solo mirarlas):
 
 1. Cargá `SUPPORT_ACCESS_KEY` en el backend (mínimo 24 caracteres). Sin esa variable, el acceso de soporte queda apagado.
-2. Abrí `/soporte`, ingresá la clave, el DNI, tu nombre y el motivo. También podés consultar la cuenta antes de generar el link.
-3. El link (`/soporte/entrar/<token>`) vale 15 minutos por defecto (entre 5 y 60), se usa una sola vez y abre una sesión marcada como soporte.
-4. Esa sesión ve el portal de esa cuenta. No puede cambiar la contraseña, el teléfono ni la identidad, no vuelve a buscar vínculos y no crea ni revoca links compartidos. Dura 30 minutos y vence a los 15 sin actividad.
-5. Cada generación, canje y lectura clínica de esa sesión queda en la auditoría.
+2. Abrí `/soporte`, ingresá la clave y buscá por **DNI o email**. Si el DNI está repetido, elegís cuál cuenta gestionar.
+3. Desde ahí podés corregir email, nombre, sexo, teléfono, estado, marcar email/identidad como verificados y **definir una contraseña nueva**. El email correcto es el que usa la recuperación de cuenta.
+4. También podés generar un link de un solo uso (`/soporte/entrar/<token>`) para entrar a ver lo mismo que el paciente. Vale 15 minutos por defecto (entre 5 y 60).
+5. Esa sesión de soporte no puede cambiar la contraseña, el teléfono ni la identidad, no vuelve a buscar vínculos y no crea ni revoca links compartidos. Dura 30 minutos y vence a los 15 sin actividad.
+6. Cada consulta, cambio, generación, canje y lectura clínica de esa sesión queda en la auditoría.
+
+**Login:** sigue siendo con DNI. Si hay más de una cuenta con el mismo DNI, el portal pide elegir quién es. **Recuperar contraseña** acepta DNI o email.
 
 Desde una terminal, contra el backend:
 

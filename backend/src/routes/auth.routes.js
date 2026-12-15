@@ -31,9 +31,12 @@ router.post(
 router.post(
   '/email/enviar-codigo',
   rl.codigoIp,
-  validate(s.soloDni),
+  validate(s.olvidePassword),
   rl.codigoDni,
-  asyncHandler(async (req, res) => res.json(await auth.reenviarCodigoEmail(req.body.dni)))
+  asyncHandler(async (req, res) => {
+    const identificador = req.body.identificador || req.body.dni;
+    res.json(await auth.reenviarCodigoEmail(identificador));
+  })
 );
 
 router.post(
@@ -42,10 +45,16 @@ router.post(
   validate(s.verificarEmail),
   rl.codigoDni,
   asyncHandler(async (req, res) => {
-    const cuenta = await auth.verificarEmail(req.body.dni, req.body.codigo);
-    await sessions.crear(res, cuenta.id, req);
-    auditar(req, { idCuenta: cuenta.id, accion: 'email_verificado' });
-    res.json({ cuenta: auth.cuentaPublica(cuenta) });
+    const identificador = req.body.identificador || req.body.dni;
+    try {
+      const cuenta = await auth.verificarEmail(identificador, req.body.codigo, req.body.seleccion);
+      await sessions.crear(res, cuenta.id, req);
+      auditar(req, { idCuenta: cuenta.id, accion: 'email_verificado' });
+      res.json({ cuenta: auth.cuentaPublica(cuenta) });
+    } catch (err) {
+      if (err.code === 'CUENTA_AMBIGUA' && err.extra) return res.status(409).json({ error: { code: err.code, message: err.message }, ...err.extra });
+      throw err;
+    }
   })
 );
 
@@ -57,10 +66,13 @@ router.post(
   asyncHandler(async (req, res) => {
     let r;
     try {
-      r = await auth.login(req.body.dni, req.body.password);
+      r = await auth.login({ dni: req.body.dni, password: req.body.password, seleccion: req.body.seleccion });
     } catch (err) {
       auditar(req, { accion: 'login', resultado: 'fallido' });
       throw err;
+    }
+    if (r.requiereSeleccion) {
+      return res.json({ requiereSeleccion: true, opciones: r.opciones, mensaje: r.mensaje });
     }
     if (r.requiereVerificacionEmail) {
       return res.json({ requiereVerificacionEmail: true, emailEnmascarado: r.emailEnmascarado, ...(r.codigoDemo ? { codigoDemo: r.codigoDemo } : {}) });
@@ -110,11 +122,12 @@ router.post(
 router.post(
   '/password/olvide',
   rl.codigoIp,
-  validate(s.soloDni),
+  validate(s.olvidePassword),
   rl.passwordDni,
   asyncHandler(async (req, res) => {
     auditar(req, { accion: 'password_olvide' });
-    res.json(await auth.olvidePassword(req.body.dni));
+    const identificador = req.body.identificador || req.body.dni;
+    res.json(await auth.olvidePassword(identificador, req.body.seleccion));
   })
 );
 
@@ -124,7 +137,13 @@ router.post(
   validate(s.reset),
   rl.codigoDni,
   asyncHandler(async (req, res) => {
-    await auth.resetPassword(req.body.dni, req.body.codigo, req.body.password);
+    const identificador = req.body.identificador || req.body.dni;
+    try {
+      await auth.resetPassword(identificador, req.body.codigo, req.body.password, req.body.seleccion);
+    } catch (err) {
+      if (err.code === 'CUENTA_AMBIGUA' && err.extra) return res.status(409).json({ error: { code: err.code, message: err.message }, ...err.extra });
+      throw err;
+    }
     auditar(req, { accion: 'password_reset' });
     res.json({ ok: true });
   })

@@ -9,7 +9,10 @@ const validate = (schema, part = 'body') => (req, res, next) => {
     return next(badRequest('Revisá los datos ingresados.', 'VALIDACION', { campos }));
   }
   if (part === 'query') req.validQuery = r.data;
-  else req[part] = r.data;
+  else if (part === 'params') {
+    req.validParams = r.data;
+    Object.assign(req.params, r.data);
+  } else req[part] = r.data;
   next();
 };
 

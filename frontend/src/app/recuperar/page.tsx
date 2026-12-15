@@ -11,9 +11,17 @@ import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { api, ApiError, mensajeError } from "@/lib/api";
 
+type OpcionCuenta = {
+  seleccion: string;
+  nombreCompleto: string;
+  emailEnmascarado: string;
+};
+
 export default function Page() {
-  const [paso, setPaso] = useState<"dni" | "codigo" | "listo">("dni");
-  const [dni, setDni] = useState("");
+  const [paso, setPaso] = useState<"identificador" | "codigo" | "listo">("identificador");
+  const [identificador, setIdentificador] = useState("");
+  const [seleccion, setSeleccion] = useState<string | null>(null);
+  const [opciones, setOpciones] = useState<OpcionCuenta[] | null>(null);
   const [codigo, setCodigo] = useState("");
   const [password, setPassword] = useState("");
   const [codigoDemo, setCodigoDemo] = useState<string>();
@@ -25,11 +33,19 @@ export default function Page() {
     setError(null);
     setEnviando(true);
     try {
-      const r = await api<{ codigoDemo?: string }>("/auth/password/olvide", { method: "POST", body: { dni } });
+      const r = await api<{ codigoDemo?: string; requiereSeleccion?: boolean; opciones?: OpcionCuenta[] }>("/auth/password/olvide", {
+        method: "POST",
+        body: { identificador, ...(seleccion ? { seleccion } : {}) },
+      });
+      if (r.requiereSeleccion && r.opciones?.length) {
+        setOpciones(r.opciones);
+        setSeleccion(null);
+        return;
+      }
       setCodigoDemo(r.codigoDemo);
       setPaso("codigo");
     } catch (err) {
-      setError(err instanceof ApiError && err.campos?.dni ? err.campos.dni : mensajeError(err));
+      setError(err instanceof ApiError && err.campos ? Object.values(err.campos)[0] : mensajeError(err));
     } finally {
       setEnviando(false);
     }
@@ -40,7 +56,10 @@ export default function Page() {
     setError(null);
     setEnviando(true);
     try {
-      await api("/auth/password/reset", { method: "POST", body: { dni, codigo, password } });
+      await api("/auth/password/reset", {
+        method: "POST",
+        body: { identificador, codigo, password, ...(seleccion ? { seleccion } : {}) },
+      });
       setPaso("listo");
     } catch (err) {
       setError(err instanceof ApiError && err.campos ? Object.values(err.campos)[0] : mensajeError(err));
@@ -55,18 +74,46 @@ export default function Page() {
         <ArrowLeft className="size-4" /> Volver
       </Link>
       <AnimatePresence mode="wait">
-        {paso === "dni" && (
-          <motion.form key="dni" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} onSubmit={pedir} className="space-y-5">
+        {paso === "identificador" && (
+          <motion.form key="id" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} onSubmit={pedir} className="space-y-5">
             <span className="flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
               <KeyRound className="size-7" />
             </span>
             <div>
               <h1 className="text-[28px] font-semibold tracking-tight">Restablecer contraseña</h1>
-              <p className="mt-1.5 text-slate-500">Ingresá tu DNI y te enviamos un código al email registrado.</p>
+              <p className="mt-1.5 text-slate-500">Ingresá tu DNI o email y te enviamos un código al email registrado.</p>
             </div>
-            <Field label="DNI" inputMode="numeric" value={dni} onChange={(e) => setDni(e.target.value)} placeholder="Sin puntos" />
+            <Field
+              label="DNI o email"
+              value={identificador}
+              onChange={(e) => {
+                setIdentificador(e.target.value);
+                setOpciones(null);
+                setSeleccion(null);
+              }}
+              placeholder="Sin puntos, o tu email"
+            />
+            {opciones && (
+              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+                <p className="text-sm font-medium text-slate-700">Hay más de una cuenta con este DNI. ¿Cuál es la tuya?</p>
+                {opciones.map((o) => (
+                  <label
+                    key={o.seleccion}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border bg-white px-3 py-2.5 text-sm transition ${
+                      seleccion === o.seleccion ? "border-brand-400 ring-2 ring-brand-100" : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
+                    <input type="radio" name="cuenta" className="mt-1" checked={seleccion === o.seleccion} onChange={() => setSeleccion(o.seleccion)} />
+                    <span>
+                      <span className="font-medium text-ink">{o.nombreCompleto}</span>
+                      <span className="mt-0.5 block text-slate-500">{o.emailEnmascarado}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
             {error && <Alert tone="error">{error}</Alert>}
-            <Button type="submit" size="lg" className="w-full" loading={enviando} disabled={!dni}>
+            <Button type="submit" size="lg" className="w-full" loading={enviando} disabled={!identificador || (Boolean(opciones) && !seleccion)}>
               Enviar código
             </Button>
           </motion.form>
@@ -75,7 +122,7 @@ export default function Page() {
           <motion.form key="codigo" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} onSubmit={restablecer} className="space-y-5">
             <div>
               <h1 className="text-[28px] font-semibold tracking-tight">Ingresá el código</h1>
-              <p className="mt-1.5 text-slate-500">Si el DNI tiene una cuenta, te llegó un código de 6 dígitos. Vence en 10 minutos.</p>
+              <p className="mt-1.5 text-slate-500">Si hay una cuenta con esos datos, te llegó un código de 6 dígitos. Vence en 10 minutos.</p>
             </div>
             {codigoDemo && (
               <div className="flex items-center gap-2 rounded-2xl border border-dashed border-brand-200 bg-brand-50/50 px-4 py-3 text-sm text-brand-800">

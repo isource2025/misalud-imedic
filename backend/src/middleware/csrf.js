@@ -9,8 +9,10 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function csrfProtection(req, res, next) {
   if (SAFE.has(req.method)) return next();
-  // La generación de accesos se autentica con la clave de soporte, no con la cookie de sesión.
-  if (req.path === '/soporte/accesos') return next();
+  // Gestión de cuentas y accesos de soporte: se autentican con x-soporte-key, no con la sesión.
+  if (req.path === '/soporte/accesos' || req.path === '/soporte/cuentas' || /^\/soporte\/cuentas\/\d+(\/password)?$/.test(req.path)) {
+    return next();
+  }
   const origin = req.get('origin');
   if (origin && !config.corsOrigins.includes(origin.replace(/\/$/, ''))) {
     return next(forbidden('Origen no permitido', 'ORIGEN_INVALIDO'));

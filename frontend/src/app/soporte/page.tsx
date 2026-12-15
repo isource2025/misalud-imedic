@@ -7,12 +7,17 @@ import { Field } from "@/components/ui/Field";
 import { Logo } from "@/components/ui/Logo";
 
 type CuentaSoporte = {
+  id: number;
   dni: string;
   nombreCompleto: string;
+  sexo: string;
   email: string;
+  telefono: string | null;
+  fechaNacimiento: string | null;
   estado: string;
   emailVerificado: boolean;
   identidadVerificada: boolean;
+  metodoIdentidad: string | null;
   tieneTelefono: boolean;
 };
 
@@ -42,24 +47,63 @@ async function pedir(path: string, clave: string, init?: RequestInit) {
 export default function SoportePage() {
   const [clave, setClave] = useState("");
   const [dni, setDni] = useState("");
+  const [emailBusqueda, setEmailBusqueda] = useState("");
   const [motivo, setMotivo] = useState("");
   const [operador, setOperador] = useState("");
   const [minutos, setMinutos] = useState(15);
+  const [cuentas, setCuentas] = useState<CuentaSoporte[]>([]);
   const [cuenta, setCuenta] = useState<CuentaSoporte | null>(null);
   const [acceso, setAcceso] = useState<Acceso | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState<"buscar" | "crear" | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
+
+  const [editEmail, setEditEmail] = useState("");
+  const [editNombre, setEditNombre] = useState("");
+  const [editSexo, setEditSexo] = useState("F");
+  const [editTelefono, setEditTelefono] = useState("");
+  const [editEstado, setEditEstado] = useState("activa");
+  const [editFecha, setEditFecha] = useState("");
+  const [editEmailVerificado, setEditEmailVerificado] = useState(false);
+  const [editIdentidad, setEditIdentidad] = useState(false);
+  const [nuevaPassword, setNuevaPassword] = useState("");
+
+  function cargarFormulario(c: CuentaSoporte) {
+    setCuenta(c);
+    setEditEmail(c.email);
+    setEditNombre(c.nombreCompleto);
+    setEditSexo(c.sexo || "F");
+    setEditTelefono(c.telefono || "");
+    setEditEstado(c.estado);
+    setEditFecha(c.fechaNacimiento || "");
+    setEditEmailVerificado(c.emailVerificado);
+    setEditIdentidad(c.identidadVerificada);
+    setNuevaPassword("");
+    setAcceso(null);
+    setOk(null);
+  }
 
   async function buscar(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setOk(null);
     setAcceso(null);
     setOcupado("buscar");
     try {
-      const r = await pedir(`/soporte/cuentas?dni=${encodeURIComponent(dni)}`, clave);
-      setCuenta(r.cuenta);
+      const qs = new URLSearchParams();
+      if (dni.trim()) qs.set("dni", dni.trim());
+      if (emailBusqueda.trim()) qs.set("email", emailBusqueda.trim());
+      const r = await pedir(`/soporte/cuentas?${qs}`, clave);
+      const lista = (r.cuentas || (r.cuenta ? [r.cuenta] : [])) as CuentaSoporte[];
+      setCuentas(lista);
+      if (lista.length === 1) cargarFormulario(lista[0]);
+      else {
+        setCuenta(null);
+        if (!lista.length) setError("No hay una cuenta con esos datos.");
+      }
     } catch (err) {
+      setCuentas([]);
       setCuenta(null);
       setError(err instanceof Error ? err.message : "No pudimos buscar la cuenta.");
     } finally {
@@ -67,16 +111,67 @@ export default function SoportePage() {
     }
   }
 
-  async function generar() {
+  async function guardarCambios() {
+    if (!cuenta) return;
     setError(null);
+    setOk(null);
+    setOcupado("guardar");
+    try {
+      const r = (await pedir(`/soporte/cuentas/${cuenta.id}`, clave, {
+        method: "PATCH",
+        body: JSON.stringify({
+          email: editEmail,
+          nombreCompleto: editNombre,
+          sexo: editSexo,
+          telefono: editTelefono,
+          estado: editEstado,
+          fechaNacimiento: editFecha || null,
+          emailVerificado: editEmailVerificado,
+          identidadVerificada: editIdentidad,
+          operador,
+        }),
+      })) as { cuenta: CuentaSoporte };
+      cargarFormulario(r.cuenta);
+      setCuentas((prev) => prev.map((c) => (c.id === r.cuenta.id ? r.cuenta : c)));
+      setOk("Cuenta actualizada. El email queda disponible para recuperar la contraseña.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No pudimos guardar los cambios.");
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function guardarPassword() {
+    if (!cuenta) return;
+    setError(null);
+    setOk(null);
+    setOcupado("password");
+    try {
+      await pedir(`/soporte/cuentas/${cuenta.id}/password`, clave, {
+        method: "POST",
+        body: JSON.stringify({ password: nuevaPassword, operador }),
+      });
+      setNuevaPassword("");
+      setOk("Contraseña actualizada. Se cerraron las sesiones de esa cuenta.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No pudimos cambiar la contraseña.");
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function generar() {
+    if (!cuenta) return;
+    setError(null);
+    setOk(null);
     setOcupado("crear");
     try {
       const r = (await pedir("/soporte/accesos", clave, {
         method: "POST",
-        body: JSON.stringify({ dni, motivo, operador, minutos }),
+        body: JSON.stringify({ idCuenta: cuenta.id, motivo, operador, minutos }),
       })) as Acceso;
       setAcceso(r);
-      setCuenta(r.cuenta);
+      cargarFormulario(r.cuenta);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No pudimos generar el link.");
     } finally {
@@ -96,48 +191,147 @@ export default function SoportePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col px-5 py-10">
+    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-5 py-10">
       <Logo />
-      <h1 className="mt-8 text-[32px] font-semibold tracking-tight">Acceso de soporte</h1>
+      <h1 className="mt-8 text-[32px] font-semibold tracking-tight">Gestión de cuentas</h1>
       <p className="mt-2 text-slate-500">
-        Generá un link de un solo uso para entrar a una cuenta de paciente y revisar lo que ve en el portal.
+        Buscá una cuenta por DNI o email, corregí el email de ingreso, la contraseña o el estado, y generá un link de
+        soporte si necesitás ver lo mismo que el paciente.
       </p>
 
       <form onSubmit={buscar} className="mt-8 space-y-4 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
         <Field label="Clave de soporte" type="password" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} />
-        <Field label="DNI de la cuenta" inputMode="numeric" value={dni} onChange={(e) => setDni(e.target.value)} />
-        <Field label="Tu nombre" value={operador} onChange={(e) => setOperador(e.target.value)} placeholder="Quién va a dar soporte" />
-        <Field label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Qué hay que revisar" />
-        <Field
-          label="Minutos de validez del link"
-          type="number"
-          min={5}
-          max={60}
-          value={minutos}
-          onChange={(e) => setMinutos(Number(e.target.value) || 15)}
-        />
-        {error && <Alert tone="error">{error}</Alert>}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="secondary" loading={ocupado === "buscar"} disabled={!clave || !dni}>
-            Buscar cuenta
-          </Button>
-          <Button type="button" onClick={generar} loading={ocupado === "crear"} disabled={!clave || !dni || motivo.trim().length < 8 || operador.trim().length < 2}>
-            Generar link
-          </Button>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="DNI" inputMode="numeric" value={dni} onChange={(e) => setDni(e.target.value)} placeholder="Ej. 12687355" />
+          <Field label="Email" type="email" value={emailBusqueda} onChange={(e) => setEmailBusqueda(e.target.value)} placeholder="Opcional" />
         </div>
+        <Field label="Tu nombre" value={operador} onChange={(e) => setOperador(e.target.value)} placeholder="Quién opera" />
+        {error && <Alert tone="error">{error}</Alert>}
+        {ok && <Alert tone="success">{ok}</Alert>}
+        <Button type="submit" variant="secondary" loading={ocupado === "buscar"} disabled={!clave || (!dni && !emailBusqueda)}>
+          Buscar cuenta
+        </Button>
       </form>
 
+      {cuentas.length > 1 && (
+        <section className="mt-6 space-y-3 rounded-3xl border border-amber-100 bg-amber-50/60 p-6">
+          <h2 className="text-lg font-semibold tracking-tight">Hay {cuentas.length} cuentas con esos datos</h2>
+          <p className="text-sm text-slate-600">Elegí cuál gestionar. Los DNI repetidos se resuelven así también en el login del paciente.</p>
+          <ul className="space-y-2">
+            {cuentas.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => cargarFormulario(c)}
+                  className={`w-full rounded-2xl border px-4 py-3 text-left transition ${
+                    cuenta?.id === c.id ? "border-brand-300 bg-white shadow-soft" : "border-transparent bg-white/70 hover:border-slate-200"
+                  }`}
+                >
+                  <div className="font-medium">{c.nombreCompleto}</div>
+                  <div className="mt-0.5 text-sm text-slate-500">
+                    DNI {c.dni} · {c.email} · {c.estado}
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {cuenta && (
-        <section className="mt-6 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
-          <h2 className="text-lg font-semibold tracking-tight">{cuenta.nombreCompleto}</h2>
-          <dl className="mt-3 space-y-1.5 text-sm text-slate-600">
-            <div>DNI {cuenta.dni}</div>
-            <div>{cuenta.email}</div>
-            <div>Estado: {cuenta.estado}</div>
-            <div>Email verificado: {cuenta.emailVerificado ? "sí" : "no"}</div>
-            <div>Identidad validada: {cuenta.identidadVerificada ? "sí" : "no"}</div>
-            <div>Teléfono cargado: {cuenta.tieneTelefono ? "sí" : "no"}</div>
-          </dl>
+        <section className="mt-6 space-y-5 rounded-3xl border border-slate-100 bg-white p-6 shadow-soft">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Cuenta #{cuenta.id}</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              DNI {cuenta.dni} · email verificado: {cuenta.emailVerificado ? "sí" : "no"} · identidad:{" "}
+              {cuenta.identidadVerificada ? "sí" : "no"}
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Email de ingreso" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
+            <Field label="Nombre completo" value={editNombre} onChange={(e) => setEditNombre(e.target.value)} />
+            <label className="flex flex-col gap-1.5 text-[13px] font-medium text-slate-600">
+              Sexo
+              <select
+                className="h-12 rounded-2xl border border-slate-200 bg-white px-4 text-[15px] text-ink outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
+                value={editSexo}
+                onChange={(e) => setEditSexo(e.target.value)}
+              >
+                <option value="F">F</option>
+                <option value="M">M</option>
+                <option value="X">X</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-[13px] font-medium text-slate-600">
+              Estado
+              <select
+                className="h-12 rounded-2xl border border-slate-200 bg-white px-4 text-[15px] text-ink outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
+                value={editEstado}
+                onChange={(e) => setEditEstado(e.target.value)}
+              >
+                <option value="activa">activa</option>
+                <option value="bloqueada">bloqueada</option>
+              </select>
+            </label>
+            <Field label="Teléfono" value={editTelefono} onChange={(e) => setEditTelefono(e.target.value)} placeholder="+54 9 ..." />
+            <Field label="Fecha de nacimiento" type="date" value={editFecha} onChange={(e) => setEditFecha(e.target.value)} />
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-sm text-slate-700">
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" checked={editEmailVerificado} onChange={(e) => setEditEmailVerificado(e.target.checked)} />
+              Email verificado (necesario para recuperar contraseña)
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" checked={editIdentidad} onChange={(e) => setEditIdentidad(e.target.checked)} />
+              Identidad validada
+            </label>
+          </div>
+
+          <Button type="button" onClick={guardarCambios} loading={ocupado === "guardar"} disabled={!clave || operador.trim().length < 2}>
+            Guardar cambios
+          </Button>
+
+          <div className="border-t border-slate-100 pt-5">
+            <h3 className="font-semibold tracking-tight">Nueva contraseña</h3>
+            <p className="mt-1 text-sm text-slate-500">Mínimo 10 caracteres. Cierra todas las sesiones de la cuenta.</p>
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+              <Field label="Contraseña" type="password" value={nuevaPassword} onChange={(e) => setNuevaPassword(e.target.value)} className="flex-1" />
+              <div className="flex items-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={guardarPassword}
+                  loading={ocupado === "password"}
+                  disabled={!clave || operador.trim().length < 2 || nuevaPassword.length < 10}
+                >
+                  Cambiar contraseña
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <h3 className="font-semibold tracking-tight">Link de soporte</h3>
+            <Field label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Qué hay que revisar" />
+            <Field
+              label="Minutos de validez del link"
+              type="number"
+              min={5}
+              max={60}
+              value={minutos}
+              onChange={(e) => setMinutos(Number(e.target.value) || 15)}
+            />
+            <Button
+              type="button"
+              onClick={generar}
+              loading={ocupado === "crear"}
+              disabled={!clave || motivo.trim().length < 8 || operador.trim().length < 2}
+            >
+              Generar link de acceso
+            </Button>
+          </div>
         </section>
       )}
 
