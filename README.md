@@ -106,7 +106,7 @@ En `/soporte`, con la clave de soporte podés **gestionar cuentas** (no solo mir
 
 1. Cargá `SUPPORT_ACCESS_KEY` en el backend (mínimo 24 caracteres). Sin esa variable, el acceso de soporte queda apagado.
 2. Abrí `/soporte`, ingresá la clave y buscá por **DNI o email**. Si el DNI está repetido, elegís cuál cuenta gestionar.
-3. Desde ahí podés corregir email, nombre, sexo, teléfono, estado, marcar email/identidad como verificados y **definir una contraseña nueva**. El email correcto es el que usa la recuperación de cuenta.
+3. Desde ahí podés corregir DNI/email/teléfono, **cargar RENAPER** (rellena nombre, sexo y fecha de nacimiento; no toca email ni teléfono y vuelve a buscar al paciente en las clínicas), marcar verificaciones y **definir una contraseña nueva**.
 4. También podés generar un link de un solo uso (`/soporte/entrar/<token>`) para entrar a ver lo mismo que el paciente. Vale 15 minutos por defecto (entre 5 y 60).
 5. Esa sesión de soporte no puede cambiar la contraseña, el teléfono ni la identidad, no vuelve a buscar vínculos y no crea ni revoca links compartidos. Dura 30 minutos y vence a los 15 sin actividad.
 6. Cada consulta, cambio, generación, canje y lectura clínica de esa sesión queda en la auditoría.

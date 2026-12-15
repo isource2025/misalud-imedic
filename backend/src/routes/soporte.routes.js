@@ -74,6 +74,35 @@ router.post(
 );
 
 router.post(
+  '/renaper',
+  rl.soporteIp,
+  validate(s.soporteRenaper),
+  conClave(async (req, res) => {
+    const r = await soporte.consultarRenaper(req.body.dni);
+    auditar(req, {
+      accion: 'soporte_renaper_consultar',
+      recurso: `dni:${r.persona.dni}`.slice(0, 200)
+    });
+    res.set('Cache-Control', 'no-store').json(r);
+  })
+);
+
+router.post(
+  '/cuentas/:id/renaper',
+  rl.soporteIp,
+  validate(s.soporteCuentaId, 'params'),
+  validate(s.soporteRenaper),
+  conClave(async (req, res) => {
+    const r = await soporte.aplicarRenaper(req.validParams.id, req.body);
+    auditar(req, {
+      accion: 'soporte_renaper_aplicar',
+      recurso: `id:${r.cuenta.id} dni:${r.persona.dni} por:${req.body.operador || '-'}`.slice(0, 200)
+    });
+    res.set('Cache-Control', 'no-store').json(r);
+  })
+);
+
+router.post(
   '/accesos',
   rl.soporteIp,
   validate(s.soporteAcceso),

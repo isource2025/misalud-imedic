@@ -5,9 +5,11 @@ const { config } = require('../config');
 const { getRepos } = require('../repos');
 const { randomToken, sha256 } = require('../lib/crypto');
 const { normalizeDni } = require('../lib/text');
-const { badRequest, notFound, gone, unauthorized } = require('../lib/errors');
+const { badRequest, notFound, gone, unauthorized, unprocessable, HttpError } = require('../lib/errors');
 const sessions = require('./sessions');
 const auth = require('./auth');
+const { getRenaperProvider } = require('./identidad/renaper');
+const vinculos = require('./vinculos');
 
 const LINK_MIN_DEFAULT = () => config.SOPORTE_LINK_MIN;
 
@@ -86,6 +88,11 @@ async function actualizarCuenta(id, cambios) {
   const cuenta = await buscarCuentaPorId(id);
   const patch = {};
 
+  if (cambios.dni != null) {
+    const dni = normalizeDni(cambios.dni);
+    if (!/^\d{7,9}$/.test(dni)) throw badRequest('El DNI debe tener entre 7 y 9 dígitos.', 'VALIDACION');
+    patch.dni = dni;
+  }
   if (cambios.email != null) {
     const email = String(cambios.email).trim().toLowerCase();
     if (await repos.cuentas.existeEmailVerificado(email, cuenta.id)) {
@@ -108,7 +115,7 @@ async function actualizarCuenta(id, cambios) {
 
   if (cambios.identidadVerificada === true) {
     patch.identidadVerificadaEn = cuenta.identidadVerificadaEn || new Date();
-    if (!cuenta.metodoIdentidad) patch.metodoIdentidad = 'soporte';
+    if (!cuenta.metodoIdentidad && !patch.metodoIdentidad) patch.metodoIdentidad = 'soporte';
   }
   if (cambios.identidadVerificada === false) {
     patch.identidadVerificadaEn = null;
@@ -121,6 +128,66 @@ async function actualizarCuenta(id, cambios) {
   if (patch.estado === 'bloqueada') await repos.sesiones.revocarTodas(cuenta.id);
 
   return { cuenta: cuentaSoporte(actualizada) };
+}
+
+/** Consulta RENAPER. Solo devuelve datos de identidad (nunca email ni teléfono). */
+async function consultarRenaper(dniRaw) {
+  const dni = normalizeDni(dniRaw);
+  if (!/^\d{7,9}$/.test(dni)) throw badRequest('El DNI debe tener entre 7 y 9 dígitos.', 'VALIDACION');
+
+  let resultado;
+  try {
+    resultado = await getRenaperProvider().consultar({ dni });
+  } catch (err) {
+    throw new HttpError(503, 'RENAPER_NO_DISPONIBLE', 'No pudimos consultar RENAPER en este momento. Probá de nuevo en unos minutos.');
+  }
+  if (!resultado.ok) {
+    throw unprocessable('RENAPER no encontró una persona con ese DNI.', 'RENAPER_NO_ENCONTRADO');
+  }
+  const p = resultado.persona;
+  return {
+    persona: {
+      dni: p.dni || dni,
+      nombreCompleto: p.nombreCompleto,
+      sexo: p.sexo || null,
+      fechaNacimiento: p.fechaNacimiento || null
+    }
+  };
+}
+
+/**
+ * Aplica RENAPER a la cuenta: DNI, nombre, sexo y fecha de nacimiento.
+ * No modifica email ni teléfono. Marca identidad verificada y vuelve a buscar pacientes en clínicas.
+ */
+async function aplicarRenaper(id, { dni: dniRaw, operador } = {}) {
+  const repos = getRepos();
+  const cuenta = await buscarCuentaPorId(id);
+  const dni = normalizeDni(dniRaw || cuenta.dni);
+  const { persona } = await consultarRenaper(dni);
+
+  const patch = {
+    dni: persona.dni,
+    nombreCompleto: persona.nombreCompleto,
+    identidadVerificadaEn: new Date(),
+    metodoIdentidad: 'renaper_dni'
+  };
+  if (persona.sexo) patch.sexo = persona.sexo;
+  if (persona.fechaNacimiento) patch.fechaNacimiento = persona.fechaNacimiento;
+
+  const actualizada = await repos.cuentas.actualizar(cuenta.id, patch);
+  let clinicas = [];
+  try {
+    clinicas = await vinculos.buscar(actualizada);
+  } catch {
+    clinicas = [];
+  }
+
+  return {
+    cuenta: cuentaSoporte(actualizada),
+    persona,
+    clinicas,
+    operador: String(operador || '').trim() || null
+  };
 }
 
 async function setPassword(id, password) {
@@ -240,6 +307,8 @@ module.exports = {
   exigirClave,
   consultar,
   actualizarCuenta,
+  consultarRenaper,
+  aplicarRenaper,
   setPassword,
   crearCuenta,
   crearAcceso,

@@ -59,6 +59,7 @@ export default function SoportePage() {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
 
+  const [editDni, setEditDni] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editNombre, setEditNombre] = useState("");
   const [editSexo, setEditSexo] = useState("F");
@@ -71,6 +72,7 @@ export default function SoportePage() {
 
   function cargarFormulario(c: CuentaSoporte) {
     setCuenta(c);
+    setEditDni(c.dni);
     setEditEmail(c.email);
     setEditNombre(c.nombreCompleto);
     setEditSexo(c.sexo || "F");
@@ -120,6 +122,7 @@ export default function SoportePage() {
       const r = (await pedir(`/soporte/cuentas/${cuenta.id}`, clave, {
         method: "PATCH",
         body: JSON.stringify({
+          dni: editDni,
           email: editEmail,
           nombreCompleto: editNombre,
           sexo: editSexo,
@@ -136,6 +139,36 @@ export default function SoportePage() {
       setOk("Cuenta actualizada. El email queda disponible para recuperar la contraseña.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No pudimos guardar los cambios.");
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function cargarRenaper() {
+    if (!cuenta) return;
+    setError(null);
+    setOk(null);
+    setOcupado("renaper");
+    try {
+      const r = (await pedir(`/soporte/cuentas/${cuenta.id}/renaper`, clave, {
+        method: "POST",
+        body: JSON.stringify({ dni: editDni || cuenta.dni, operador: operador || "Soporte" }),
+      })) as {
+        cuenta: CuentaSoporte;
+        persona: { dni: string; nombreCompleto: string; sexo: string | null; fechaNacimiento: string | null };
+        clinicas?: { nombre: string; disponible: boolean; confirmado?: number }[];
+      };
+      // RENAPER solo actualiza identidad: nombre, sexo y fecha. Email y teléfono no se tocan.
+      cargarFormulario(r.cuenta);
+      setCuentas((prev) => prev.map((c) => (c.id === r.cuenta.id ? r.cuenta : c)));
+      const confirmados = (r.clinicas || []).reduce((n, c) => n + (c.confirmado || 0), 0);
+      setOk(
+        confirmados
+          ? `RENAPER aplicado. Nombre, sexo y fecha actualizados; se rebuscaron pacientes (${confirmados} ficha${confirmados === 1 ? "" : "s"} confirmada${confirmados === 1 ? "" : "s"}). Email y teléfono sin cambios.`
+          : "RENAPER aplicado. Nombre, sexo y fecha actualizados; se rebuscaron pacientes en las clínicas. Email y teléfono sin cambios."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No pudimos consultar RENAPER.");
     } finally {
       setOcupado(null);
     }
@@ -248,8 +281,32 @@ export default function SoportePage() {
             </p>
           </div>
 
+          <div className="rounded-2xl border border-brand-100 bg-brand-50/40 p-4 space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <Field
+                label="DNI"
+                inputMode="numeric"
+                value={editDni}
+                onChange={(e) => setEditDni(e.target.value.replace(/\D/g, ""))}
+                className="flex-1"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={cargarRenaper}
+                loading={ocupado === "renaper"}
+                disabled={!clave || !editDni || editDni.length < 7}
+              >
+                Cargar RENAPER
+              </Button>
+            </div>
+            <p className="text-sm text-slate-600">
+              Consulta RENAPER con el DNI y completa nombre, sexo y fecha de nacimiento. No modifica email ni teléfono. También
+              vuelve a buscar al paciente en las clínicas.
+            </p>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Email de ingreso" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
             <Field label="Nombre completo" value={editNombre} onChange={(e) => setEditNombre(e.target.value)} />
             <label className="flex flex-col gap-1.5 text-[13px] font-medium text-slate-600">
               Sexo
@@ -263,6 +320,7 @@ export default function SoportePage() {
                 <option value="X">X</option>
               </select>
             </label>
+            <Field label="Fecha de nacimiento" type="date" value={editFecha} onChange={(e) => setEditFecha(e.target.value)} />
             <label className="flex flex-col gap-1.5 text-[13px] font-medium text-slate-600">
               Estado
               <select
@@ -274,8 +332,8 @@ export default function SoportePage() {
                 <option value="bloqueada">bloqueada</option>
               </select>
             </label>
+            <Field label="Email de ingreso" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
             <Field label="Teléfono" value={editTelefono} onChange={(e) => setEditTelefono(e.target.value)} placeholder="+54 9 ..." />
-            <Field label="Fecha de nacimiento" type="date" value={editFecha} onChange={(e) => setEditFecha(e.target.value)} />
           </div>
 
           <div className="flex flex-wrap gap-4 text-sm text-slate-700">

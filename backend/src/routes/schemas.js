@@ -121,6 +121,7 @@ module.exports = {
   }),
   soporteActualizar: z
     .object({
+      dni: dni.optional(),
       email: email.optional(),
       nombreCompleto: z.string().trim().min(5).max(200).optional(),
       sexo: z.enum(['M', 'F', 'X']).optional(),
@@ -151,6 +152,7 @@ module.exports = {
     })
     .refine(
       (v) =>
+        v.dni != null ||
         v.email != null ||
         v.nombreCompleto != null ||
         v.sexo != null ||
@@ -161,6 +163,10 @@ module.exports = {
         v.fechaNacimiento !== undefined,
       { message: 'No hay cambios para aplicar', path: ['email'] }
     ),
+  soporteRenaper: z.object({
+    dni,
+    operador: z.string().trim().min(2).max(80).optional()
+  }),
   soportePassword: z.object({
     password,
     operador: z.string().trim().min(2).max(80)

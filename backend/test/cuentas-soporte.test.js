@@ -144,6 +144,42 @@ test('si el DNI está repetido el login pide elegir la cuenta', async () => {
   assert.equal(soporte.body.cuenta, null);
 });
 
+test('soporte carga RENAPER y actualiza nombre/sexo/fecha sin tocar email ni teléfono', async () => {
+  const cuenta = await crearCuentaPrueba({
+    dni: '40111444',
+    email: 'renaper.soporte@ejemplo.com',
+    password: 'ClaveRenaper01',
+    nombreCompleto: 'Nombre Viejo Incorrecto',
+    sexo: 'M'
+  });
+  const repos = getRepos();
+  await repos.cuentas.actualizar(cuenta.id, { telefono: '+5493794555555', fechaNacimiento: '1970-01-01' });
+
+  const consult = await request(app)
+    .post('/api/soporte/renaper')
+    .set('x-soporte-key', CLAVE)
+    .send({ dni: '30123456' });
+  assert.equal(consult.status, 200);
+  assert.equal(consult.body.persona.nombreCompleto, 'Maria Laura Gomez');
+  assert.equal(consult.body.persona.sexo, 'F');
+  assert.equal(consult.body.persona.fechaNacimiento, '1985-04-12');
+  assert.equal(consult.body.persona.email, undefined);
+  assert.equal(consult.body.persona.telefono, undefined);
+
+  const aplicado = await request(app)
+    .post(`/api/soporte/cuentas/${cuenta.id}/renaper`)
+    .set('x-soporte-key', CLAVE)
+    .send({ dni: '30123456', operador: 'Ana Soporte' });
+  assert.equal(aplicado.status, 200);
+  assert.equal(aplicado.body.cuenta.dni, '30123456');
+  assert.equal(aplicado.body.cuenta.nombreCompleto, 'Maria Laura Gomez');
+  assert.equal(aplicado.body.cuenta.sexo, 'F');
+  assert.equal(aplicado.body.cuenta.fechaNacimiento, '1985-04-12');
+  assert.equal(aplicado.body.cuenta.email, 'renaper.soporte@ejemplo.com');
+  assert.equal(aplicado.body.cuenta.telefono, '+5493794555555');
+  assert.equal(aplicado.body.cuenta.identidadVerificada, true);
+});
+
 test('recuperar contraseña acepta email y DNI ambiguo con selección', async () => {
   const dni = '12687356';
   await crearCuentaPrueba({

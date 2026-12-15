@@ -10,7 +10,12 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 function csrfProtection(req, res, next) {
   if (SAFE.has(req.method)) return next();
   // Gestión de cuentas y accesos de soporte: se autentican con x-soporte-key, no con la sesión.
-  if (req.path === '/soporte/accesos' || req.path === '/soporte/cuentas' || /^\/soporte\/cuentas\/\d+(\/password)?$/.test(req.path)) {
+  if (
+    req.path === '/soporte/accesos' ||
+    req.path === '/soporte/cuentas' ||
+    req.path === '/soporte/renaper' ||
+    /^\/soporte\/cuentas\/\d+(\/(password|renaper))?$/.test(req.path)
+  ) {
     return next();
   }
   const origin = req.get('origin');
