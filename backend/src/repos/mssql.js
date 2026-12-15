@@ -23,6 +23,7 @@ const toCuenta = (r) =>
   };
 
 const CUENTA_PATCH = {
+  dni: ['DNI', sql.VarChar(12)],
   sexo: ['Sexo', sql.Char(1)],
   nombreCompleto: ['NombreCompleto', sql.NVarChar(200)],
   email: ['Email', sql.NVarChar(254)],
