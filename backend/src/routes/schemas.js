@@ -5,12 +5,23 @@ const dni = z
   .transform((v) => v.replace(/\D/g, ''))
   .refine((v) => /^\d{7,9}$/.test(v), 'El DNI debe tener entre 7 y 9 dígitos');
 
+const identificador = z
+  .string({ error: 'Ingresá tu DNI o email' })
+  .trim()
+  .min(1, 'Ingresá tu DNI o email')
+  .max(254)
+  .refine((v) => v.includes('@') || /^\d{7,9}$/.test(v.replace(/\D/g, '')), 'Ingresá un DNI (7 a 9 dígitos) o un email válido');
+
+const seleccion = z.string().trim().min(16).max(500).optional();
+
 const password = z
   .string({ error: 'Ingresá una contraseña' })
   .min(10, 'La contraseña debe tener al menos 10 caracteres')
   .max(128, 'La contraseña es demasiado larga');
 
 const codigo = z.string({ error: 'Ingresá el código' }).regex(/^\d{6}$/, 'El código tiene 6 dígitos');
+
+const email = z.email({ error: 'Email inválido' }).max(254);
 
 /**
  * Teléfono argentino → "+54" + 10 dígitos (característica + número). Acepta +54, 9 de celular, 0 de larga
@@ -51,9 +62,34 @@ module.exports = {
     password
   }),
   soloDni: z.object({ dni }),
-  verificarEmail: z.object({ dni, codigo }),
-  login: z.object({ dni, password: z.string().min(1, 'Ingresá tu contraseña').max(128) }),
-  reset: z.object({ dni, codigo, password }),
+  identificador: z.object({ identificador, seleccion }),
+  verificarEmail: z.object({
+    dni: dni.optional(),
+    identificador: identificador.optional(),
+    codigo,
+    seleccion
+  }).refine((v) => v.identificador || v.dni, { message: 'Ingresá tu DNI o email', path: ['identificador'] }),
+  login: z.object({
+    dni,
+    password: z.string().min(1, 'Ingresá tu contraseña').max(128),
+    seleccion
+  }),
+  reset: z
+    .object({
+      dni: dni.optional(),
+      identificador: identificador.optional(),
+      codigo,
+      password,
+      seleccion
+    })
+    .refine((v) => v.identificador || v.dni, { message: 'Ingresá tu DNI o email', path: ['identificador'] }),
+  olvidePassword: z
+    .object({
+      dni: dni.optional(),
+      identificador: identificador.optional(),
+      seleccion
+    })
+    .refine((v) => v.identificador || v.dni, { message: 'Ingresá tu DNI o email', path: ['identificador'] }),
   cambiarPassword: z.object({ actual: z.string().min(1).max(128), nueva: password }),
   contacto: z.object({ telefono }),
   identidad: z.object({
@@ -66,15 +102,90 @@ module.exports = {
     desde: fechaIso.optional(),
     hasta: fechaIso.optional()
   }),
-  soporteCuenta: z.object({ dni }),
-  soporteAcceso: z.object({
-    dni,
-    motivo: z.string().trim().min(8, 'El motivo debe tener al menos 8 caracteres').max(200),
-    operador: z.string().trim().min(2, 'Indicá quién genera el acceso').max(80),
-    minutos: z.coerce.number().int().min(5).max(60).optional()
+  soporteBuscar: z
+    .object({
+      dni: z
+        .string()
+        .optional()
+        .transform((v) => (v == null || v === '' ? undefined : v.replace(/\D/g, '')))
+        .refine((v) => v == null || /^\d{7,9}$/.test(v), 'El DNI debe tener entre 7 y 9 dígitos'),
+      email: z
+        .string()
+        .optional()
+        .transform((v) => (v == null || v === '' ? undefined : v.trim().toLowerCase()))
+        .refine((v) => v == null || z.email().safeParse(v).success, 'Email inválido')
+    })
+    .refine((v) => v.dni || v.email, { message: 'Indicá DNI o email', path: ['dni'] }),
+  soporteCuentaId: z.object({
+    id: z.coerce.number().int().positive()
   }),
+  soporteActualizar: z
+    .object({
+      email: email.optional(),
+      nombreCompleto: z.string().trim().min(5).max(200).optional(),
+      sexo: z.enum(['M', 'F', 'X']).optional(),
+      telefono: z
+        .union([
+          z.null(),
+          z.literal('').transform(() => null),
+          z
+            .string()
+            .trim()
+            .min(1)
+            .max(30)
+            .transform((v, ctx) => {
+              const n = normalizarTelefonoAr(v);
+              if (!n) {
+                ctx.addIssue({ code: 'custom', message: 'Teléfono inválido' });
+                return z.NEVER;
+              }
+              return n;
+            })
+        ])
+        .optional(),
+      estado: z.enum(['activa', 'bloqueada']).optional(),
+      emailVerificado: z.boolean().optional(),
+      identidadVerificada: z.boolean().optional(),
+      fechaNacimiento: z.union([fechaIso, z.null()]).optional(),
+      operador: z.string().trim().min(2, 'Indicá quién hace el cambio').max(80)
+    })
+    .refine(
+      (v) =>
+        v.email != null ||
+        v.nombreCompleto != null ||
+        v.sexo != null ||
+        v.telefono !== undefined ||
+        v.estado != null ||
+        v.emailVerificado != null ||
+        v.identidadVerificada != null ||
+        v.fechaNacimiento !== undefined,
+      { message: 'No hay cambios para aplicar', path: ['email'] }
+    ),
+  soportePassword: z.object({
+    password,
+    operador: z.string().trim().min(2).max(80)
+  }),
+  soporteAcceso: z
+    .object({
+      dni: dni.optional(),
+      idCuenta: z.coerce.number().int().positive().optional(),
+      motivo: z.string().trim().min(8, 'El motivo debe tener al menos 8 caracteres').max(200),
+      operador: z.string().trim().min(2, 'Indicá quién genera el acceso').max(80),
+      minutos: z.coerce.number().int().min(5).max(60).optional()
+    })
+    .refine((v) => v.idCuenta || v.dni, { message: 'Indicá la cuenta (id o DNI)', path: ['dni'] }),
   soporteCanje: z.object({
     token: z.string().trim().min(16).max(80)
+  }),
+  soporteCrearCuenta: z.object({
+    dni,
+    sexo: z.enum(['M', 'F', 'X'], { error: 'Elegí el sexo' }),
+    nombreCompleto: z.string().trim().min(5).max(200),
+    email,
+    telefono: telefono.optional(),
+    password,
+    emailVerificado: z.boolean().optional(),
+    operador: z.string().trim().min(2).max(80)
   }),
   compartir: z.object({
     alcance: z.enum(['pacs_estudio', 'adjunto', 'pdf_atencion']),

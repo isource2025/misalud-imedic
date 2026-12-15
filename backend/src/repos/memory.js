@@ -38,7 +38,24 @@ function createMemoryRepos() {
       return clone(db.cuentas.get(Number(id)));
     },
     async porDni(dni) {
-      return clone([...db.cuentas.values()].find((c) => c.dni === dni));
+      const rows = await cuentas.porDniTodos(dni);
+      return rows[0] || null;
+    },
+    async porDniTodos(dni) {
+      return [...db.cuentas.values()].filter((c) => c.dni === dni).map(clone);
+    },
+    async porEmail(email) {
+      const e = String(email || '').toLowerCase();
+      return clone([...db.cuentas.values()].find((c) => c.email.toLowerCase() === e));
+    },
+    async buscar({ dni, email } = {}) {
+      let rows = [...db.cuentas.values()];
+      if (dni) rows = rows.filter((c) => c.dni === dni);
+      if (email) {
+        const e = String(email).toLowerCase();
+        rows = rows.filter((c) => c.email.toLowerCase() === e);
+      }
+      return rows.sort((a, b) => a.id - b.id).map(clone);
     },
     async existeEmailVerificado(email, exceptId) {
       const e = email.toLowerCase();

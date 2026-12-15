@@ -8,6 +8,13 @@ const handler = (req, res) =>
 const porIp = (limit, minutos) =>
   rateLimit({ windowMs: minutos * 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false, handler });
 
+function claveIdentidad(req) {
+  const raw = req.body?.identificador || req.body?.dni;
+  if (raw && String(raw).includes('@')) return `email:${String(raw).trim().toLowerCase()}`;
+  const dni = normalizeDni(raw) || req.cuenta?.dni;
+  return dni ? `dni:${dni}` : null;
+}
+
 const porDni = (limit, minutos) =>
   rateLimit({
     windowMs: minutos * 60_000,
@@ -15,8 +22,8 @@ const porDni = (limit, minutos) =>
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler,
-    skip: (req) => !normalizeDni(req.body?.dni) && !req.cuenta,
-    keyGenerator: (req) => `dni:${normalizeDni(req.body?.dni) || req.cuenta?.dni}`
+    skip: (req) => !claveIdentidad(req) && !req.cuenta,
+    keyGenerator: (req) => claveIdentidad(req) || `cuenta:${req.cuenta?.id || 'x'}`
   });
 
 const porCuenta = (limit, minutos) =>

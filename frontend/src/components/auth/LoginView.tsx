@@ -14,13 +14,30 @@ import { guardarPendiente } from "@/lib/session";
 import { useDemo } from "@/lib/useDemo";
 import type { Cuenta } from "@/lib/types";
 
-type LoginResp = { cuenta?: Cuenta; requiereVerificacionEmail?: boolean; emailEnmascarado?: string; codigoDemo?: string };
+type OpcionCuenta = {
+  seleccion: string;
+  nombreCompleto: string;
+  emailEnmascarado: string;
+  emailVerificado: boolean;
+};
+
+type LoginResp = {
+  cuenta?: Cuenta;
+  requiereVerificacionEmail?: boolean;
+  emailEnmascarado?: string;
+  codigoDemo?: string;
+  requiereSeleccion?: boolean;
+  opciones?: OpcionCuenta[];
+  mensaje?: string;
+};
 
 export function LoginView() {
   const router = useRouter();
   const demo = useDemo();
   const [dni, setDni] = useState("");
   const [password, setPassword] = useState("");
+  const [seleccion, setSeleccion] = useState<string | null>(null);
+  const [opciones, setOpciones] = useState<OpcionCuenta[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -29,7 +46,16 @@ export function LoginView() {
     setError(null);
     setEnviando(true);
     try {
-      const r = await api<LoginResp>("/auth/login", { method: "POST", body: { dni, password } });
+      const r = await api<LoginResp>("/auth/login", {
+        method: "POST",
+        body: { dni, password, ...(seleccion ? { seleccion } : {}) },
+      });
+      if (r.requiereSeleccion && r.opciones?.length) {
+        setOpciones(r.opciones);
+        setSeleccion(null);
+        setEnviando(false);
+        return;
+      }
       if (r.requiereVerificacionEmail) {
         guardarPendiente({ dni, emailEnmascarado: r.emailEnmascarado, codigoDemo: r.codigoDemo });
         router.push("/registro");
@@ -55,6 +81,8 @@ export function LoginView() {
             onClick={() => {
               setDni("30123456");
               setPassword("MiSalud2026!");
+              setOpciones(null);
+              setSeleccion(null);
             }}
             className="mt-6 flex w-full items-center gap-3 rounded-2xl border border-dashed border-brand-200 bg-brand-50/50 px-4 py-3 text-left text-sm text-brand-800 transition hover:bg-brand-50"
           >
@@ -72,7 +100,11 @@ export function LoginView() {
             autoComplete="username"
             placeholder="Sin puntos"
             value={dni}
-            onChange={(e) => setDni(e.target.value.replace(/[^\d.]/g, ""))}
+            onChange={(e) => {
+              setDni(e.target.value.replace(/[^\d.]/g, ""));
+              setOpciones(null);
+              setSeleccion(null);
+            }}
             icon={<IdCard className="size-[18px]" />}
             required
           />
@@ -85,13 +117,40 @@ export function LoginView() {
             icon={<Lock className="size-[18px]" />}
             required
           />
+
+          {opciones && (
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+              <p className="text-sm font-medium text-slate-700">Hay más de una cuenta con este DNI. ¿Cuál es la tuya?</p>
+              {opciones.map((o) => (
+                <label
+                  key={o.seleccion}
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border bg-white px-3 py-2.5 text-sm transition ${
+                    seleccion === o.seleccion ? "border-brand-400 ring-2 ring-brand-100" : "border-slate-200 hover:border-slate-300"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="cuenta"
+                    className="mt-1"
+                    checked={seleccion === o.seleccion}
+                    onChange={() => setSeleccion(o.seleccion)}
+                  />
+                  <span>
+                    <span className="font-medium text-ink">{o.nombreCompleto}</span>
+                    <span className="mt-0.5 block text-slate-500">{o.emailEnmascarado}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+
           <div className="flex justify-end">
             <Link href="/recuperar" className="text-sm font-medium text-brand-600 hover:text-brand-700">
               ¿Olvidaste tu contraseña?
             </Link>
           </div>
           {error && <Alert tone="error">{error}</Alert>}
-          <Button type="submit" size="lg" className="w-full" loading={enviando} disabled={!dni || !password}>
+          <Button type="submit" size="lg" className="w-full" loading={enviando} disabled={!dni || !password || (Boolean(opciones) && !seleccion)}>
             Ingresar
           </Button>
         </form>

@@ -72,8 +72,35 @@ function createMssqlRepos() {
       return toCuenta(r.recordset[0]) || null;
     },
     async porDni(dni) {
-      const r = await (await req()).input('dni', sql.VarChar(12), dni).query(`SELECT ${CUENTA_COLS} FROM dbo.Cuentas WHERE DNI = @dni`);
+      const rows = await cuentas.porDniTodos(dni);
+      return rows[0] || null;
+    },
+    async porDniTodos(dni) {
+      const r = await (await req())
+        .input('dni', sql.VarChar(12), dni)
+        .query(`SELECT ${CUENTA_COLS} FROM dbo.Cuentas WHERE DNI = @dni ORDER BY Id`);
+      return r.recordset.map(toCuenta);
+    },
+    async porEmail(email) {
+      const r = await (await req())
+        .input('email', sql.NVarChar(254), String(email || '').toLowerCase())
+        .query(`SELECT ${CUENTA_COLS} FROM dbo.Cuentas WHERE LOWER(Email) = @email`);
       return toCuenta(r.recordset[0]) || null;
+    },
+    async buscar({ dni, email } = {}) {
+      const request = await req();
+      const where = [];
+      if (dni) {
+        request.input('dni', sql.VarChar(12), dni);
+        where.push('DNI = @dni');
+      }
+      if (email) {
+        request.input('email', sql.NVarChar(254), String(email).toLowerCase());
+        where.push('LOWER(Email) = @email');
+      }
+      if (!where.length) return [];
+      const r = await request.query(`SELECT ${CUENTA_COLS} FROM dbo.Cuentas WHERE ${where.join(' AND ')} ORDER BY Id`);
+      return r.recordset.map(toCuenta);
     },
     async existeEmailVerificado(email, exceptId) {
       const r = await (await req())
