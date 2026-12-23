@@ -251,7 +251,20 @@ function createMemoryRepos() {
     }
   };
 
-  return { kind: 'memory', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, _db: db };
+  const metricas = {
+    async resumen(desde) {
+      const usuarios = [...db.cuentas.values()].filter((c) => c.estado === 'activa').length;
+      const activos = new Set();
+      for (const s of db.sesiones.values()) {
+        if (s.esSoporte) continue;
+        const visto = s.ultimaActividad ? new Date(s.ultimaActividad).getTime() : 0;
+        if (visto >= desde.getTime()) activos.add(s.idCuenta);
+      }
+      return { usuarios, usuariosActivosHoy: activos.size };
+    }
+  };
+
+  return { kind: 'memory', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, metricas, _db: db };
 }
 
 module.exports = { createMemoryRepos };
