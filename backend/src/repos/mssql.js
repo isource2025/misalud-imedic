@@ -468,7 +468,27 @@ function createMssqlRepos() {
     }
   };
 
-  return { kind: 'mssql', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria };
+  const metricas = {
+    async resumen(desde) {
+      const r = await (await req())
+        .input('desde', sql.DateTime2(0), desde)
+        .query(`
+          SELECT
+            (SELECT COUNT(*) FROM dbo.Cuentas WHERE Estado = 'activa') AS usuarios,
+            (SELECT COUNT(DISTINCT s.IdCuenta)
+               FROM dbo.Sesiones s
+              WHERE ISNULL(s.EsSoporte, 0) = 0
+                AND s.UltimaActividad >= @desde) AS usuariosActivosHoy
+        `);
+      const row = r.recordset[0] || {};
+      return {
+        usuarios: Number(row.usuarios) || 0,
+        usuariosActivosHoy: Number(row.usuariosActivosHoy) || 0
+      };
+    }
+  };
+
+  return { kind: 'mssql', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, metricas };
 }
 
 module.exports = { createMssqlRepos };

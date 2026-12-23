@@ -27,6 +27,15 @@ function createApp() {
     res.json({ ok: true, servicio: 'misalud-backend', mock: config.MOCK_MODE, email: emailEngine.getStatus().ready ? 'listo' : 'no_listo' })
   );
 
+  // Agregados para la TV de iMedic: cantidad de cuentas y pacientes con sesión hoy. Sin PII.
+  app.get('/api/monitor', async (req, res, next) => {
+    try {
+      res.json(await require('./services/monitorPortal').resumen());
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Links temporales: GET públicos (sin sesión). CSRF no aplica a GET.
   app.use('/api/c', require('./routes/compartir.public.routes'));
 
