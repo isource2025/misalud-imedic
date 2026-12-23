@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, Building2, CalendarDays, ClipboardList, Download, FileText, Link2, Paperclip, Stethoscope, UserRound } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AdjuntosPanel } from "./AdjuntosPanel";
 import { CompartirDialog } from "./CompartirDialog";
 import { PacsPanel } from "./PacsPanel";
@@ -99,10 +99,6 @@ export function DetalleAtencion({ id }: { id: string }) {
   const [pdfOcupado, setPdfOcupado] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [compartir, setCompartir] = useState<CompartirEstado>(null);
-  const tablist = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    tablist.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-  }, [tab]);
 
   if (cargando) return <DetalleSkeleton />;
   if (error || !a) {
@@ -224,20 +220,24 @@ export function DetalleAtencion({ id }: { id: string }) {
         )}
       </motion.header>
 
-      <div className="-mx-5 overflow-x-auto px-5">
-        <div ref={tablist} role="tablist" aria-label="Secciones" className="inline-flex min-w-full gap-1 rounded-2xl bg-slate-100/80 p-1 sm:min-w-0">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
-              disabled={t.disabled}
-              onClick={() => setTab(t.id)}
-              className={clsx(
-                "relative flex-1 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:text-slate-300",
-                tab === t.id ? "text-brand-700" : "text-slate-500 hover:text-slate-700"
-              )}
-            >
+      <div
+        role="tablist"
+        aria-label="Secciones"
+        className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100/80 p-1 sm:flex sm:flex-nowrap"
+      >
+        {tabs.map((t, i) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            disabled={t.disabled}
+            onClick={() => setTab(t.id)}
+            className={clsx(
+              "relative min-h-11 rounded-xl px-3 py-2.5 text-center text-sm font-medium leading-snug transition-colors disabled:cursor-not-allowed disabled:text-slate-300 sm:flex-1 sm:whitespace-nowrap sm:px-4",
+              i === tabs.length - 1 && "col-span-2 sm:col-span-1",
+              tab === t.id ? "text-brand-700" : "text-slate-500 hover:text-slate-700"
+            )}
+          >
               {tab === t.id && <motion.span layoutId="detalle-tab" className="absolute inset-0 rounded-xl bg-white shadow-[0_1px_3px_rgba(15,23,42,.12)]" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
               <span className="relative">
                 {t.label}
@@ -245,7 +245,6 @@ export function DetalleAtencion({ id }: { id: string }) {
               </span>
             </button>
           ))}
-        </div>
       </div>
 
       <AnimatePresence mode="wait">
