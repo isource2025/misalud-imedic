@@ -51,6 +51,14 @@ const telefono = z
 
 const fechaIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida');
 
+// El nombre del operador es opcional: solo identifica la acción en la auditoría.
+const operador = z
+  .string()
+  .trim()
+  .max(80)
+  .optional()
+  .transform((v) => v || 'Soporte');
+
 module.exports = {
   normalizarTelefonoAr,
   registro: z.object({
@@ -148,7 +156,7 @@ module.exports = {
       emailVerificado: z.boolean().optional(),
       identidadVerificada: z.boolean().optional(),
       fechaNacimiento: z.union([fechaIso, z.null()]).optional(),
-      operador: z.string().trim().min(2, 'Indicá quién hace el cambio').max(80)
+      operador
     })
     .refine(
       (v) =>
@@ -165,18 +173,18 @@ module.exports = {
     ),
   soporteRenaper: z.object({
     dni,
-    operador: z.string().trim().min(2).max(80).optional()
+    operador
   }),
   soportePassword: z.object({
     password,
-    operador: z.string().trim().min(2).max(80)
+    operador
   }),
   soporteAcceso: z
     .object({
       dni: dni.optional(),
       idCuenta: z.coerce.number().int().positive().optional(),
       motivo: z.string().trim().min(8, 'El motivo debe tener al menos 8 caracteres').max(200),
-      operador: z.string().trim().min(2, 'Indicá quién genera el acceso').max(80),
+      operador,
       minutos: z.coerce.number().int().min(5).max(60).optional()
     })
     .refine((v) => v.idCuenta || v.dni, { message: 'Indicá la cuenta (id o DNI)', path: ['dni'] }),
@@ -191,7 +199,7 @@ module.exports = {
     telefono: telefono.optional(),
     password,
     emailVerificado: z.boolean().optional(),
-    operador: z.string().trim().min(2).max(80)
+    operador
   }),
   compartir: z.object({
     alcance: z.enum(['pacs_estudio', 'adjunto', 'pdf_atencion']),

@@ -154,3 +154,12 @@ test('un DNI inexistente responde que no hay cuenta', async () => {
   assert.equal(r.status, 404);
   assert.equal(r.body.error.code, 'CUENTA_NO_ENCONTRADA');
 });
+
+test('genera un acceso sin nombre de operador', async () => {
+  const sinNombre = await crearAcceso({ dni: DEMO.dni, motivo: 'Adjuntos' });
+  assert.equal(sinNombre.status, 201);
+  assert.equal(sinNombre.body.operador, 'Soporte');
+  const vacio = await crearAcceso({ dni: DEMO.dni, motivo: 'Adjuntos', operador: '  ' });
+  assert.equal(vacio.status, 201);
+  assert.equal(vacio.body.operador, 'Soporte');
+});

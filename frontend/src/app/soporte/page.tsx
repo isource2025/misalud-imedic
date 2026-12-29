@@ -40,7 +40,10 @@ async function pedir(path: string, clave: string, init?: RequestInit) {
     cache: "no-store",
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message || "No pudimos completar la operación.");
+  if (!res.ok) {
+    const campo = Object.values(data?.error?.campos || {})[0];
+    throw new Error((typeof campo === "string" && campo) || data?.error?.message || "No pudimos completar la operación.");
+  }
   return data;
 }
 
@@ -58,6 +61,9 @@ export default function SoportePage() {
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [errorLink, setErrorLink] = useState<string | null>(null);
+  // El nombre es opcional; "Soporte" queda registrado en la auditoría si no se completa.
+  const operadorAudit = operador.trim().length >= 2 ? operador.trim() : "Soporte";
 
   const [editDni, setEditDni] = useState("");
   const [editEmail, setEditEmail] = useState("");
@@ -83,6 +89,7 @@ export default function SoportePage() {
     setEditIdentidad(c.identidadVerificada);
     setNuevaPassword("");
     setAcceso(null);
+    setErrorLink(null);
     setOk(null);
   }
 
@@ -131,7 +138,7 @@ export default function SoportePage() {
           fechaNacimiento: editFecha || null,
           emailVerificado: editEmailVerificado,
           identidadVerificada: editIdentidad,
-          operador,
+          operador: operadorAudit,
         }),
       })) as { cuenta: CuentaSoporte };
       cargarFormulario(r.cuenta);
@@ -152,7 +159,7 @@ export default function SoportePage() {
     try {
       const r = (await pedir(`/soporte/cuentas/${cuenta.id}/renaper`, clave, {
         method: "POST",
-        body: JSON.stringify({ dni: editDni || cuenta.dni, operador: operador || "Soporte" }),
+        body: JSON.stringify({ dni: editDni || cuenta.dni, operador: operadorAudit }),
       })) as {
         cuenta: CuentaSoporte;
         persona: { dni: string; nombreCompleto: string; sexo: string | null; fechaNacimiento: string | null };
@@ -182,7 +189,7 @@ export default function SoportePage() {
     try {
       await pedir(`/soporte/cuentas/${cuenta.id}/password`, clave, {
         method: "POST",
-        body: JSON.stringify({ password: nuevaPassword, operador }),
+        body: JSON.stringify({ password: nuevaPassword, operador: operadorAudit }),
       });
       setNuevaPassword("");
       setOk("Contraseña actualizada. Se cerraron las sesiones de esa cuenta.");
@@ -196,17 +203,19 @@ export default function SoportePage() {
   async function generar() {
     if (!cuenta) return;
     setError(null);
+    setErrorLink(null);
     setOk(null);
+    setAcceso(null);
     setOcupado("crear");
     try {
       const r = (await pedir("/soporte/accesos", clave, {
         method: "POST",
-        body: JSON.stringify({ idCuenta: cuenta.id, motivo, operador, minutos }),
+        body: JSON.stringify({ idCuenta: cuenta.id, motivo: motivo.trim(), operador: operadorAudit, minutos }),
       })) as Acceso;
+      setCuenta(r.cuenta);
       setAcceso(r);
-      cargarFormulario(r.cuenta);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No pudimos generar el link.");
+      setErrorLink(err instanceof Error ? err.message : "No pudimos generar el link.");
     } finally {
       setOcupado(null);
     }
@@ -238,7 +247,7 @@ export default function SoportePage() {
           <Field label="DNI" inputMode="numeric" value={dni} onChange={(e) => setDni(e.target.value)} placeholder="Ej. 12687355" />
           <Field label="Email" type="email" value={emailBusqueda} onChange={(e) => setEmailBusqueda(e.target.value)} placeholder="Opcional" />
         </div>
-        <Field label="Tu nombre" value={operador} onChange={(e) => setOperador(e.target.value)} placeholder="Quién opera" />
+        <Field label="Tu nombre (opcional)" maxLength={80} value={operador} onChange={(e) => setOperador(e.target.value)} placeholder="Quién opera" />
         {error && <Alert tone="error">{error}</Alert>}
         {ok && <Alert tone="success">{ok}</Alert>}
         <Button type="submit" variant="secondary" loading={ocupado === "buscar"} disabled={!clave || (!dni && !emailBusqueda)}>
@@ -347,7 +356,7 @@ export default function SoportePage() {
             </label>
           </div>
 
-          <Button type="button" onClick={guardarCambios} loading={ocupado === "guardar"} disabled={!clave || operador.trim().length < 2}>
+          <Button type="button" onClick={guardarCambios} loading={ocupado === "guardar"} disabled={!clave}>
             Guardar cambios
           </Button>
 
@@ -362,7 +371,7 @@ export default function SoportePage() {
                   variant="secondary"
                   onClick={guardarPassword}
                   loading={ocupado === "password"}
-                  disabled={!clave || operador.trim().length < 2 || nuevaPassword.length < 10}
+                  disabled={!clave || nuevaPassword.length < 10}
                 >
                   Cambiar contraseña
                 </Button>
@@ -372,7 +381,7 @@ export default function SoportePage() {
 
           <div className="border-t border-slate-100 pt-5 space-y-3">
             <h3 className="font-semibold tracking-tight">Link de soporte</h3>
-            <Field label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Qué hay que revisar" />
+            <Field label="Motivo" maxLength={200} hint="Mínimo 8 caracteres." value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Qué hay que revisar" />
             <Field
               label="Minutos de validez del link"
               type="number"
@@ -381,11 +390,12 @@ export default function SoportePage() {
               value={minutos}
               onChange={(e) => setMinutos(Number(e.target.value) || 15)}
             />
+            {errorLink && <Alert tone="error">{errorLink}</Alert>}
             <Button
               type="button"
               onClick={generar}
               loading={ocupado === "crear"}
-              disabled={!clave || motivo.trim().length < 8 || operador.trim().length < 2}
+              disabled={!clave || motivo.trim().length < 8}
             >
               Generar link de acceso
             </Button>

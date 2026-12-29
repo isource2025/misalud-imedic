@@ -239,12 +239,12 @@ async function crearAcceso({ dni, idCuenta, motivo, operador, minutos }, req) {
     throw badRequest('La cuenta no está activa.', 'CUENTA_INACTIVA');
   }
   const motivoLimpio = String(motivo || '').trim();
-  const operadorLimpio = String(operador || '').trim();
+  const operadorLimpio = String(operador || '').trim() || 'Soporte';
   if (motivoLimpio.length < 8 || motivoLimpio.length > 200) {
     throw badRequest('El motivo debe tener entre 8 y 200 caracteres.', 'VALIDACION');
   }
-  if (operadorLimpio.length < 2 || operadorLimpio.length > 80) {
-    throw badRequest('Indicá quién genera el acceso (entre 2 y 80 caracteres).', 'VALIDACION');
+  if (operadorLimpio.length > 80) {
+    throw badRequest('El nombre del operador admite hasta 80 caracteres.', 'VALIDACION');
   }
   const mins = Math.min(60, Math.max(5, Number(minutos) || LINK_MIN_DEFAULT()));
   const repos = getRepos();
