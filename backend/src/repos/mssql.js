@@ -488,7 +488,44 @@ function createMssqlRepos() {
     }
   };
 
-  return { kind: 'mssql', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, metricas };
+  const syncEmail = {
+    /** Cuentas con email e identidad verificados que nunca se sincronizaron, cambiaron o ya les toca. */
+    async pendientes(limite) {
+      const r = await (await req()).input('n', sql.Int, limite).query(`
+        SELECT TOP (@n) c.*, s.Email AS SyncEmail, s.DNI AS SyncDni, s.Fichas AS SyncFichas, s.Intentos AS SyncIntentos
+        FROM (SELECT ${CUENTA_COLS} FROM dbo.Cuentas) c
+        LEFT JOIN dbo.SyncEmailImedic s ON s.IdCuenta = c.Id
+        WHERE c.Estado = 'activa' AND c.EmailVerificadoEn IS NOT NULL AND c.IdentidadVerificadaEn IS NOT NULL
+          AND (s.IdCuenta IS NULL OR s.ProximoEn <= SYSUTCDATETIME()
+               OR s.Email <> c.Email OR s.DNI <> c.DNI OR s.Sexo <> c.Sexo
+               OR s.NombreCompleto COLLATE Latin1_General_BIN2 <> c.NombreCompleto COLLATE Latin1_General_BIN2)
+        ORDER BY CASE WHEN s.IdCuenta IS NULL THEN 0 ELSE 1 END, s.ProximoEn, c.Id`);
+      return r.recordset.map((x) => ({
+        cuenta: toCuenta(x),
+        previo: x.SyncEmail == null ? null : { email: x.SyncEmail, dni: x.SyncDni, fichas: JSON.parse(x.SyncFichas), intentos: x.SyncIntentos }
+      }));
+    },
+    async guardar(cuenta, { fichas, intentos, proximoEn }) {
+      await (await req())
+        .input('c', sql.BigInt, cuenta.id)
+        .input('e', sql.NVarChar(254), cuenta.email)
+        .input('d', sql.VarChar(12), cuenta.dni)
+        .input('nom', sql.NVarChar(200), cuenta.nombreCompleto)
+        .input('sx', sql.Char(1), cuenta.sexo)
+        .input('f', sql.NVarChar(sql.MAX), JSON.stringify(fichas))
+        .input('i', sql.Int, intentos)
+        .input('p', sql.DateTime2(0), proximoEn)
+        .query(`
+          MERGE dbo.SyncEmailImedic WITH (HOLDLOCK) AS t
+          USING (SELECT @c AS IdCuenta) AS s ON t.IdCuenta = s.IdCuenta
+          WHEN MATCHED THEN UPDATE SET Email = @e, DNI = @d, NombreCompleto = @nom, Sexo = @sx, Fichas = @f,
+            Intentos = @i, ProximoEn = @p, ActualizadoEn = SYSUTCDATETIME()
+          WHEN NOT MATCHED THEN INSERT (IdCuenta, Email, DNI, NombreCompleto, Sexo, Fichas, Intentos, ProximoEn)
+            VALUES (@c, @e, @d, @nom, @sx, @f, @i, @p);`);
+    }
+  };
+
+  return { kind: 'mssql', syncEmail, cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, metricas };
 }
 
 module.exports = { createMssqlRepos };

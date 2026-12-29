@@ -10,7 +10,8 @@ backend/    Node + Express + mssql (BFF)                   → Railway, con su p
 
 El navegador habla solo con el frontend: Next reenvía `/api/*` al backend, así las cookies de sesión son
 first-party (`SameSite=Strict`). El backend lee cada clínica directo de su SQL Server, con un login de solo
-lectura, y nunca escribe en las bases de iMedic.
+lectura, y nunca escribe directo en las bases de iMedic. El único dato que envía es el email verificado, a través
+de una API de iMedic.
 
 ## Correr todo en modo mock (sin acceso a las clínicas)
 
@@ -75,6 +76,10 @@ Parte de la base de auth y del motor de emails de IOSCOR, sin sus fallas:
 - **Verificación en producción:** dentro del contenedor del backend, `node scripts/verificar-adjuntos.js`
   (grants del login de solo lectura, estado del file server, descarga de muestra y recorrido completo con las
   cuentas vinculadas). Imprime solo conteos y estados.
+- **Email en las fichas:** el email verificado de cada cuenta con identidad validada se carga en `imPacientes.Mail`
+  de sus fichas en **todas** las empresas de iMedic, y reemplaza el que hubiera. Usa la misma regla que los vínculos
+  y no habilita datos clínicos. Cada ficha se actualiza una vez por email; cada 24 h se buscan fichas nuevas y los
+  fallos se reintentan. Se activa con la misma clave en `IMEDIC_API_KEY` (MiSalud) y `MISALUD_API_KEY` (iMedic).
 - **Fotos:** las URLs firmadas de iMedic vencen en 2–3 h; el portal no las guarda en ningún lado.
 
 ## Variables y migraciones
