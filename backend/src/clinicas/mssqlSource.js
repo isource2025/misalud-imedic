@@ -13,6 +13,7 @@ const { toIsoDate } = require('../lib/clarion');
 const { normalizeDni, normalizeSexo } = require('../lib/text');
 const { obtenerHabilitada } = require('./empresas');
 const { pedirAClinica } = require('./clinicaHttp');
+const { rutasCandidatas } = require('./rutasAdjunto');
 const { seccionesHci, signosDeControl } = require('./hciSecciones');
 
 const textoLimpio = (v) => (v === null || v === undefined ? null : String(v).trim() || null);
@@ -527,25 +528,15 @@ async function contextoPacsVisita(idEmpresa, numeroVisita, idsPaciente) {
   };
 }
 
-/** Variantes de PatchServidor que entienden los file servers (el PowerShell y el firmado resuelven el resto). */
-function rutasCandidatas(ruta) {
-  const original = String(ruta || '').trim();
-  if (!original) return [];
-  const out = [original];
-  const unidad = original.replace(/^[DF]:\\/i, 'E:\\');
-  if (unidad !== original) out.push(unidad);
-  const legacy = original.match(/^\\\\[^\\]+\\imagenes\\[^\\]+\\(.+)$/i);
-  if (legacy) out.push(legacy[1]);
-  return [...new Set(out)];
-}
-
 /**
- * GET /file del file server de la clínica (túnel files-<clinica>). Prueba las variantes de ruta hasta que una no
- * dé 404. Devuelve el Response de fetch con el cuerpo sin consumir.
+ * GET /file del file server de la clínica (túnel files-<clinica>). Prueba las variantes de ruta hasta encontrar el
+ * archivo. Devuelve el Response de fetch con el cuerpo sin consumir.
  */
 async function abrirArchivoAdjunto(idEmpresa, ruta, { timeoutMs } = {}) {
   let ultimo = null;
+  const limite = Date.now() + (timeoutMs || config.CLINICA_TIMEOUT_MS);
   for (const candidata of rutasCandidatas(ruta)) {
+    if (ultimo && Date.now() > limite) break;
     // Doble encode como iMedic: el HttpListener de PowerShell decodifica el query como Latin-1.
     const res = await pedirAClinica({
       servicio: 'fs',
@@ -553,9 +544,13 @@ async function abrirArchivoAdjunto(idEmpresa, ruta, { timeoutMs } = {}) {
       ruta: `/file?path=${encodeURIComponent(encodeURIComponent(candidata))}`,
       timeoutMs
     });
-    if (res.status !== 404) return res;
-    await res.body?.cancel().catch(() => {});
-    ultimo = res;
+    if (res.status === 200 || (!ultimo && res.status !== 404)) {
+      await ultimo?.body?.cancel().catch(() => {});
+      return res;
+    }
+    // Una variante alternativa puede ser rechazada (p. ej. fuera de las carpetas permitidas): se sigue probando.
+    await ultimo?.body?.cancel().catch(() => {});
+    ultimo = res.status === 404 ? res : (await res.body?.cancel().catch(() => {}), new Response(null, { status: 404 }));
   }
   return ultimo;
 }

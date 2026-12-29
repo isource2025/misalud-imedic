@@ -146,3 +146,25 @@ test('file server viejo (sin clave): el pedido sale sin firma; con clave sale fi
   assert.match(vistos[1].sig, /^v1\.555\.\d+\./);
   delete process.env.FILE_SERVER_SIGNING_KEYS;
 });
+
+test('adjunto con Ñ: encuentra el archivo guardado en disco con el nombre mal codificado', async (t) => {
+  const ruta = 'C:\\imedic\\adjuntos\\1703 PEÑA ANA\\E1 PEÑA ANA.pdf';
+  const enDisco = 'C:\\imedic\\adjuntos\\1703 PEÑA ANA\\E1 PE\u00c3\u0091A ANA.pdf';
+  const c = rutasCandidatas(ruta);
+  assert.deepEqual(c.slice(0, 3), [ruta, enDisco, 'C:\\imedic\\adjuntos\\1703 PENA ANA\\E1 PENA ANA.pdf']);
+  assert.ok(c.includes('C:\\imedic\\adjuntos\\1703 PE_A ANA\\E1 PE_A ANA.pdf'));
+
+  const server = http.createServer((req, res) => {
+    const pedida = decodeURIComponent(new URL(req.url, 'http://x').searchParams.get('path'));
+    res.writeHead(pedida === enDisco ? 200 : 404).end('%PDF');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  process.env.CLINICA_555_FILE_SERVER_URL = `http://127.0.0.1:${server.address().port}`;
+  require('../src/clinicas/empresas').invalidarCache();
+  const { abrirArchivoAdjunto } = require('../src/clinicas/mssqlSource');
+  const res = await abrirArchivoAdjunto(555, ruta);
+  assert.equal(res.status, 200);
+  await res.text();
+  assert.equal((await abrirArchivoAdjunto(555, 'C:\\otro\\GÓMEZ.pdf')).status, 404);
+});
