@@ -211,3 +211,11 @@ test('recuperar contraseña acepta email y DNI ambiguo con selección', async ()
   assert.equal(elegido.status, 200);
   assert.ok(elegido.body.codigoDemo);
 });
+
+test('soporte edita la cuenta y la contraseña sin nombre de operador', async () => {
+  const cuenta = await crearCuentaPrueba({ dni: '40111555', email: 'sin.operador@ejemplo.com', password: 'ClaveSinOperador1' });
+  const patch = await request(app).patch(`/api/soporte/cuentas/${cuenta.id}`).set('x-soporte-key', CLAVE).send({ estado: 'activa' });
+  assert.equal(patch.status, 200);
+  const pw = await request(app).post(`/api/soporte/cuentas/${cuenta.id}/password`).set('x-soporte-key', CLAVE).send({ password: 'ClaveSinOperador2' });
+  assert.equal(pw.status, 200);
+});
