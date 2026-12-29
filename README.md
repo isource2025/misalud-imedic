@@ -38,8 +38,9 @@ cd frontend && npm install && npm run dev
 1. **Registro:** DNI, sexo, nombre, email y contraseña. Se verifica el email con un código de 6 dígitos.
 2. **Identidad:** validación contra RENAPER **solo con el número de DNI** (a través del endpoint de iMedic SaaS).
    La validación con foto del DNI ya tiene lugar en la API (`metodo: "renaper_foto"`) y responde 501 por ahora.
-3. **Vínculos:** busca el DNI en cada clínica habilitada y confirma la ficha solo si coinciden DNI, sexo y fecha de
-   nacimiento. Los homónimos y los casos dudosos no muestran datos.
+3. **Vínculos:** busca el DNI en cada clínica habilitada y confirma la ficha si coinciden DNI y nombre, sin importar
+   el orden de nombre y apellido ni diferencias en la fecha de nacimiento o el sexo. Si el nombre no alcanza, se
+   confirma cuando coinciden DNI, sexo y fecha de nacimiento. Los homónimos y los casos dudosos no muestran datos.
 4. **Portal:** inicio, atenciones de todas las clínicas con filtros, detalle con resumen, historia de ingreso,
    diagnóstico y epicrisis, estudios y adjuntos, clínicas vinculadas y perfil.
 5. **Adjuntos:** lista `imPedidosEstudiosAdjuntos` de cada atención y los abre/descarga a través del backend
