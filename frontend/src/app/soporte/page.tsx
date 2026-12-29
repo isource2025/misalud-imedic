@@ -206,6 +206,10 @@ export default function SoportePage() {
     setErrorLink(null);
     setOk(null);
     setAcceso(null);
+    if (!Number.isInteger(minutos) || minutos < 5 || minutos > 60) {
+      setErrorLink("La validez del link debe estar entre 5 y 60 minutos.");
+      return;
+    }
     setOcupado("crear");
     try {
       const r = (await pedir("/soporte/accesos", clave, {
