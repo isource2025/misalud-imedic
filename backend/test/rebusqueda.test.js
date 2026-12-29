@@ -41,3 +41,10 @@ test('sin identidad verificada no se busca', async () => {
   await atenciones.listar({ id: 78 });
   assert.equal(consultas.length, antes);
 });
+
+test('si la ficha ya no tiene el DNI de la cuenta, se descarta el vínculo anterior', async () => {
+  const { getRepos } = require('../src/repos');
+  await getRepos().vinculos.upsert({ idCuenta: CUENTA.id, idEmpresa: 101, idPaciente: 999, estado: 'confirmado', puntaje: 90, motivo: 'viejo' });
+  await vinculos.buscar(CUENTA);
+  assert.deepEqual([...(await vinculos.confirmadosPorEmpresa(CUENTA.id))], [[1, [5]]]);
+});

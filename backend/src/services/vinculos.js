@@ -2,7 +2,7 @@
 const { getRepos } = require('../repos');
 const { listarHabilitadas } = require('../clinicas/empresas');
 const { getClinicSource, conTimeout } = require('../clinicas/source');
-const { nameSimilarity, normalizeDni } = require('../lib/text');
+const { nameSimilarity, mismoNombre, normalizeDni } = require('../lib/text');
 const atencionesCache = require('./atencionesCache');
 const logger = require('../lib/logger');
 const { config } = require('../config');
@@ -16,15 +16,27 @@ function evaluarCandidato(cuenta, ficha) {
 
   const faltaSexo = !ficha.sexo || !cuenta.sexo || cuenta.sexo === 'X';
   const faltaFecha = !ficha.fechaNacimiento || !cuenta.fechaNacimiento;
+  const sexoDistinto = !faltaSexo && ficha.sexo !== cuenta.sexo;
+  const fechaDistinta = !faltaFecha && ficha.fechaNacimiento !== cuenta.fechaNacimiento;
+
+  // DNI y nombre alcanzan: la fecha de nacimiento y el sexo de la ficha suelen tener errores de carga.
+  if (mismoNombre(cuenta.nombreCompleto, ficha.nombre, { estricto: sexoDistinto })) {
+    const diferencias = [fechaDistinta && 'fecha de nacimiento distinta', sexoDistinto && 'sexo distinto'].filter(Boolean);
+    return {
+      estado: 'confirmado',
+      puntaje,
+      motivo: `DNI y nombre coinciden${diferencias.length ? `; ${diferencias.join(' y ')} en la ficha` : ''}`
+    };
+  }
 
   // El sexo mal cargado en la ficha es un error común de admisión; con DNI, fecha de nacimiento y nombre coincidiendo
   // es la misma persona. Con menos evidencia, se descarta.
-  if (!faltaSexo && ficha.sexo !== cuenta.sexo) {
+  if (sexoDistinto) {
     return !faltaFecha && ficha.fechaNacimiento === cuenta.fechaNacimiento && sim >= 0.8
       ? { estado: 'confirmado', puntaje, motivo: 'DNI, fecha de nacimiento y nombre coinciden; sexo distinto en la ficha' }
       : { estado: 'descartado', puntaje, motivo: 'Sexo no coincide' };
   }
-  if (!faltaFecha && ficha.fechaNacimiento !== cuenta.fechaNacimiento) {
+  if (fechaDistinta) {
     return { estado: 'descartado', puntaje, motivo: 'Fecha de nacimiento no coincide' };
   }
   if (faltaSexo || faltaFecha) {
@@ -42,11 +54,18 @@ async function buscar(cuenta, { auditar, soloEmpresas } = {}) {
   const empresas = soloEmpresas || (await listarHabilitadas());
   const source = getClinicSource();
   const repos = getRepos();
+  const previos = await repos.vinculos.listarPorCuenta(cuenta.id);
 
   const resultados = await Promise.allSettled(
     empresas.map(async (empresa) => {
       const fichas = await conTimeout(source.buscarPacientesPorDni(empresa.idEmpresa, cuenta.dni));
       const conteo = { confirmado: 0, pendiente: 0, descartado: 0 };
+      // Fichas que ya no corresponden al DNI de la cuenta (se corrigió el DNI en la cuenta o en la clínica).
+      for (const v of previos) {
+        if (v.idEmpresa === empresa.idEmpresa && v.estado !== 'descartado' && !fichas.some((f) => f.idPaciente === v.idPaciente)) {
+          await repos.vinculos.upsert({ idCuenta: cuenta.id, idEmpresa: v.idEmpresa, idPaciente: v.idPaciente, estado: 'descartado', puntaje: 0, motivo: 'La ficha ya no tiene el DNI de la cuenta' });
+        }
+      }
       for (const ficha of fichas) {
         const ev = evaluarCandidato(cuenta, ficha);
         conteo[ev.estado] += 1;

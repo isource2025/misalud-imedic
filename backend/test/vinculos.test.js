@@ -14,14 +14,41 @@ test('sexo distinto → descartado', () => {
   assert.equal(r.estado, 'descartado');
 });
 
-test('fecha distinta → descartado', () => {
-  const r = evaluarCandidato(cuenta, { dni: '30123456', sexo: 'F', fechaNacimiento: '1990-01-01', nombre: 'GOMEZ MARIA LAURA' });
+test('DNI y nombre coinciden en otro orden, con otra fecha → confirmado', () => {
+  const c = { dni: '14000111', sexo: 'F', fechaNacimiento: '1961-06-04', nombreCompleto: 'Francisca Aveldaño' };
+  const r = evaluarCandidato(c, { dni: '14000111', sexo: 'F', fechaNacimiento: '1961-06-23', nombre: 'AVELDAÑO FRANCISCA' });
+  assert.equal(r.estado, 'confirmado');
+  assert.match(r.motivo, /fecha de nacimiento distinta/);
+});
+
+test('fecha distinta y solo el apellido en común → descartado', () => {
+  const r = evaluarCandidato(cuenta, { dni: '30123456', sexo: 'F', fechaNacimiento: '1990-01-01', nombre: 'GOMEZ ROSA' });
   assert.equal(r.estado, 'descartado');
 });
 
-test('ficha sin fecha y nombre parecido → pendiente', () => {
+test('ficha sin fecha y mismo nombre → confirmado', () => {
   const r = evaluarCandidato(cuenta, { dni: '30123456', sexo: 'F', fechaNacimiento: null, nombre: 'GOMEZ MARIA' });
+  assert.equal(r.estado, 'confirmado');
+});
+
+test('ficha sin fecha y nombre parcial → pendiente', () => {
+  const r = evaluarCandidato(cuenta, { dni: '30123456', sexo: 'F', fechaNacimiento: null, nombre: 'GOMEZ MARIA ROSA' });
   assert.equal(r.estado, 'pendiente');
+});
+
+test('otra persona con el mismo DNI y nombre de otro género → descartado', () => {
+  const c = { dni: '6000111', sexo: 'F', fechaNacimiento: '1945-06-04', nombreCompleto: 'Francisca Sosa' };
+  const r = evaluarCandidato(c, { dni: '6000111', sexo: 'M', fechaNacimiento: '1940-01-01', nombre: 'SOSA FRANCISCO' });
+  assert.equal(r.estado, 'descartado');
+});
+
+test('mismoNombre: orden libre, exige nombre y apellido', () => {
+  const { mismoNombre } = require('../src/lib/text');
+  assert.ok(mismoNombre('Juan de la Cruz Pérez', 'PEREZ, JUAN'));
+  assert.ok(mismoNombre('Ana González', 'GONZALES ANA'));
+  assert.ok(!mismoNombre('Ana', 'GOMEZ ANA'));
+  assert.ok(!mismoNombre('Ana de la Fuente', 'ROSA DE LA FUENTE'));
+  assert.ok(!mismoNombre('', ''));
 });
 
 test('ficha sin fecha y nombre distinto → descartado', () => {

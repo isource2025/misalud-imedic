@@ -39,6 +39,31 @@ function nameSimilarity(a, b) {
   return inter / Math.min(ta.length, tb.length);
 }
 
+const PARTICULAS = new Set(['DE', 'DEL', 'LA', 'LAS', 'LOS', 'Y', 'DA', 'DI', 'DO', 'DOS', 'VAN', 'VON', 'MAC']);
+// Cambio de género (FRANCISCO / FRANCISCA, MARTIN / MARTINA): puede ser otra persona con el mismo DNI.
+const soloCambiaGenero = (a, b) => {
+  const [corto, largo] = a.length <= b.length ? [a, b] : [b, a];
+  if (corto.length === largo.length) return corto.slice(0, -1) === largo.slice(0, -1) && /^[AOE]{2}$/.test(corto.slice(-1) + largo.slice(-1));
+  return largo === `${corto}A`;
+};
+
+/**
+ * ¿Son el mismo nombre, sin importar el orden? Exige al menos dos palabras en común (nombre y apellido) y que
+ * todas las del nombre más corto estén en el otro. `estricto` no acepta palabras que solo cambian de género.
+ */
+function mismoNombre(a, b, { estricto = false } = {}) {
+  const tokens = (v) => [...new Set(normalizeName(v).split(' ').filter((t) => t.length > 1 && !PARTICULAS.has(t)))];
+  let [corto, largo] = [tokens(a), tokens(b)];
+  if (corto.length > largo.length) [corto, largo] = [largo, corto];
+  if (corto.length < 2) return false;
+  const libres = new Set(largo);
+  const resto = corto.filter((t) => !libres.delete(t));
+  return resto.every((t) => {
+    const par = [...libres].find((u) => tokensParecidos(t, u) && !(estricto && soloCambiaGenero(t, u)));
+    return par !== undefined && libres.delete(par);
+  });
+}
+
 const normalizeSexo = (value) => {
   const s = normalizeName(value).charAt(0);
   return s === 'M' || s === 'F' ? s : s === 'X' ? 'X' : null;
@@ -56,4 +81,4 @@ const titleCase = (value) =>
     .replace(/(^|\s|-)(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase())
     .trim();
 
-module.exports = { normalizeDni, normalizeName, nameSimilarity, normalizeSexo, maskEmail, titleCase };
+module.exports = { normalizeDni, normalizeName, nameSimilarity, mismoNombre, normalizeSexo, maskEmail, titleCase };

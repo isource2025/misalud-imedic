@@ -284,6 +284,8 @@ async function verificarIdentidad(cuenta, { metodo = 'renaper_dni', fotoDni } = 
   const actualizada = await getRepos().cuentas.actualizar(cuenta.id, {
     identidadVerificadaEn: new Date(),
     metodoIdentidad: metodo,
+    // El vínculo con las fichas de iMedic se decide por DNI y nombre: se guarda el nombre oficial de RENAPER.
+    ...(p.nombres && p.apellido ? { nombreCompleto: p.nombreCompleto.slice(0, 200) } : {}),
     fechaNacimiento: p.fechaNacimiento || null,
     ...(p.sexo ? { sexo: p.sexo } : {})
   });
