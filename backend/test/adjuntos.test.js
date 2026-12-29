@@ -114,9 +114,8 @@ test('otra cuenta, ids alterados o ids de atención no abren adjuntos ajenos', a
 });
 
 test('rutas candidatas y nombre visible', () => {
-  assert.deepEqual(rutasCandidatas('D:\\adjuntos\\1 X\\a.pdf').slice(0, 3), ['D:\\adjuntos\\1 X\\a.pdf', 'E:\\adjuntos\\1 X\\a.pdf', '1 X\\a.pdf']);
-  assert.deepEqual(rutasCandidatas('\\\\SERVER\\Imagenes\\Vidal\\5 Y\\b.jpg').slice(0, 2), ['\\\\SERVER\\Imagenes\\Vidal\\5 Y\\b.jpg', '5 Y\\b.jpg']);
-  assert.deepEqual(rutasCandidatas('C:\\otra\\a.pdf'), ['C:\\otra\\a.pdf']);
+  assert.deepEqual(rutasCandidatas('D:\\adjuntos\\1 X\\a.pdf'), ['D:\\adjuntos\\1 X\\a.pdf', 'E:\\adjuntos\\1 X\\a.pdf']);
+  assert.deepEqual(rutasCandidatas('\\\\SERVER\\Imagenes\\Vidal\\5 Y\\b.jpg'), ['\\\\SERVER\\Imagenes\\Vidal\\5 Y\\b.jpg', '5 Y\\b.jpg']);
   assert.equal(nombreVisible({ descripcion: 'Informe', ruta: 'E:\\x\\123 PEREZ\\scan01.PDF' }), 'Informe.PDF');
   assert.equal(nombreVisible({ descripcion: '', ruta: 'E:\\x\\123 PEREZ\\scan01.pdf' }), 'scan01.pdf');
   assert.equal(nombreVisible({ descripcion: 'C:\\otra\\eco.jpg', ruta: 'E:\\x\\eco.jpg' }), 'eco.jpg');
@@ -148,24 +147,24 @@ test('file server viejo (sin clave): el pedido sale sin firma; con clave sale fi
   delete process.env.FILE_SERVER_SIGNING_KEYS;
 });
 
-test('adjunto con Ñ: encuentra la variante sin Ñ guardada en disco', async (t) => {
+test('adjunto con Ñ: encuentra el archivo guardado en disco con el nombre mal codificado', async (t) => {
   const ruta = 'C:\\imedic\\adjuntos\\1703 PEÑA ANA\\E1 PEÑA ANA.pdf';
+  const enDisco = 'C:\\imedic\\adjuntos\\1703 PEÑA ANA\\E1 PE\u00c3\u0091A ANA.pdf';
   const c = rutasCandidatas(ruta);
-  assert.equal(c[0], ruta);
-  for (const v of ['PENA ANA\\E1 PENA ANA', 'PEÑA ANA\\E1 PENA ANA', 'PE_A ANA\\E1 PE_A ANA']) assert.ok(c.some((x) => x.includes(v)), v);
-  assert.ok(rutasCandidatas('C:\\x\\PEÃ‘A.pdf').includes('C:\\x\\PEÑA.pdf'));
-  assert.ok(rutasCandidatas('C:\\x\\PE?A.pdf').includes('C:\\x\\PENA.pdf'));
+  assert.deepEqual(c.slice(0, 3), [ruta, enDisco, 'C:\\imedic\\adjuntos\\1703 PENA ANA\\E1 PENA ANA.pdf']);
+  assert.ok(c.includes('C:\\imedic\\adjuntos\\1703 PE_A ANA\\E1 PE_A ANA.pdf'));
 
   const server = http.createServer((req, res) => {
     const pedida = decodeURIComponent(new URL(req.url, 'http://x').searchParams.get('path'));
-    if (pedida.endsWith('E1 PENA ANA.pdf') && pedida.includes('1703 PEÑA')) res.writeHead(200).end('%PDF');
-    else res.writeHead(pedida === ruta ? 404 : 403).end();
+    res.writeHead(pedida === enDisco ? 200 : 404).end('%PDF');
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
   process.env.CLINICA_555_FILE_SERVER_URL = `http://127.0.0.1:${server.address().port}`;
   require('../src/clinicas/empresas').invalidarCache();
-  const res = await require('../src/clinicas/mssqlSource').abrirArchivoAdjunto(555, ruta);
+  const { abrirArchivoAdjunto } = require('../src/clinicas/mssqlSource');
+  const res = await abrirArchivoAdjunto(555, ruta);
   assert.equal(res.status, 200);
   await res.text();
+  assert.equal((await abrirArchivoAdjunto(555, 'C:\\otro\\GÓMEZ.pdf')).status, 404);
 });

@@ -1,55 +1,38 @@
-// Variantes de PatchServidor que entienden los file servers. Mismo criterio que pathLookupCandidates de iMedic
-// (src/utils/fileNameEncoding.js): en Sarmiento la base guarda Ñ y acentos y el archivo en disco puede no tenerlos.
-
-const MOJIBAKE = { '‘': 'Ñ', '?': 'Ñ', '‰': 'É', '“': 'Ó', 'š': 'Ú', 'œ': 'Ü' };
-
-/** Repara UTF-8 leído como Latin-1 ("PEÃ‘A" → "PEÑA"). */
-function reparar(s) {
-  const t = s
-    .normalize('NFC')
-    .replace(/Ã([‘?‰“šœ])/g, (_, c) => MOJIBAKE[c])
-    .replace(/Ã([\u0080-\u00bf])/g, (m, c) => Buffer.from([0xc3, c.charCodeAt(0)]).toString('utf8'));
-  return t.replace(/\uFFFD/g, '?').normalize('NFC');
-}
+// Variantes de PatchServidor para pedir un adjunto al file server. Mismo criterio que pathLookupCandidates de
+// iMedic (src/utils/fileNameEncoding.js).
 
 const sinAcentos = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const enieGuion = (s) => s.replace(/[Ññ]/g, '_');
+// El file server ps1-unc-v1 (Sarmiento) guarda el nombre con los bytes UTF-8 leídos como Latin-1 ("Ñ" → "Ã\u0091"),
+// pero iMedic repara ese texto antes de guardarlo en la base.
+const comoLatin1 = (s) => Buffer.from(s, 'utf8').toString('latin1');
 
 function variantesNombre(ruta) {
-  const base = reparar(ruta).replace(/\?/g, 'Ñ');
+  const base = ruta.normalize('NFC').replace(/[?\uFFFD]/g, 'Ñ');
   const corte = base.lastIndexOf('\\') + 1;
   const dir = base.slice(0, corte);
   const archivo = base.slice(corte);
   return [
     base,
+    dir + comoLatin1(archivo),
     sinAcentos(base),
     dir + sinAcentos(archivo),
     sinAcentos(dir) + archivo,
     enieGuion(base),
-    enieGuion(sinAcentos(dir)) + enieGuion(archivo),
-    enieGuion(dir) + sinAcentos(archivo)
+    comoLatin1(base)
   ];
 }
 
-/** Parte bajo la raíz de adjuntos, solo para las raíces conocidas. */
-function relativa(ruta) {
-  const m = ruta.match(/^(?:\\\\[^\\]+|[A-Za-z]:)\\imagenes\\[^\\]+\\(.+)$/i) || ruta.match(/^[A-Za-z]:\\(?:imedic\\)?adjuntos\\(.+)$/i);
-  return m ? m[1] : null;
-}
-
+/** Variantes de PatchServidor que entienden los file servers (el PowerShell y el firmado resuelven el resto). */
 function rutasCandidatas(ruta) {
   const original = String(ruta || '').trim();
   if (!original) return [];
-  const win = original.replace(/\//g, '\\');
-  const unidad = win.replace(/^[DF]:\\/i, 'E:\\');
-  const rel = relativa(win);
   const out = [original];
-  for (const base of [unidad, original, rel]) if (base) out.push(...variantesNombre(base));
-  // Raíz de Sarmiento, como iMedic. Solo con carpeta propia, para no tomar un archivo suelto homónimo.
-  if (rel && rel.includes('\\') && !/^C:\\imedic\\adjuntos\\/i.test(win)) {
-    out.push(...variantesNombre(`C:\\imedic\\adjuntos\\${rel}`));
-  }
-  return [...new Set(out)];
+  const unidad = original.replace(/^[DF]:\\/i, 'E:\\');
+  if (unidad !== original) out.push(unidad);
+  const legacy = original.match(/^\\\\[^\\]+\\imagenes\\[^\\]+\\(.+)$/i);
+  if (legacy) out.push(legacy[1]);
+  return [...new Set([...out, ...out.flatMap(variantesNombre)])];
 }
 
 module.exports = { rutasCandidatas };
