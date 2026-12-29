@@ -4,6 +4,7 @@ const { config } = require('./config');
 const { createApp } = require('./app');
 const outbox = require('./services/email/outbox');
 const emailEngine = require('./services/email/engine');
+const syncEmailImedic = require('./services/syncEmailImedic');
 const logger = require('./lib/logger');
 
 async function main() {
@@ -14,11 +15,13 @@ async function main() {
   }
   await emailEngine.ensureInitialized();
   outbox.iniciarWorker();
+  syncEmailImedic.iniciarWorker();
 
   const server = createApp().listen(config.PORT, () => logger.info('servidor_iniciado', { port: config.PORT, mock: config.MOCK_MODE }));
 
   const shutdown = () => {
     outbox.detenerWorker();
+    syncEmailImedic.detenerWorker();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
   };

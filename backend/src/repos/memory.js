@@ -10,6 +10,7 @@ function createMemoryRepos() {
     emails: new Map(),
     enlaces: new Map(),
     accesosSoporte: new Map(),
+    syncEmail: new Map(),
     auditoria: []
   };
   const seq = { cuentas: 0, codigos: 0, vinculos: 0, emails: 0, enlaces: 0, accesosSoporte: 0 };
@@ -264,7 +265,21 @@ function createMemoryRepos() {
     }
   };
 
-  return { kind: 'memory', cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, metricas, _db: db };
+  const syncEmail = {
+    async pendientes(limite) {
+      return [...db.cuentas.values()]
+        .filter((c) => c.estado === 'activa' && c.emailVerificadoEn && c.identidadVerificadaEn)
+        .map((c) => ({ cuenta: clone(c), previo: clone(db.syncEmail.get(c.id)) }))
+        .filter(({ cuenta: c, previo: p }) =>
+          !p || p.proximoEn <= now() || ['email', 'dni', 'sexo', 'nombreCompleto'].some((k) => p[k] !== c[k]))
+        .slice(0, limite);
+    },
+    async guardar({ id, email, dni, sexo, nombreCompleto }, estado) {
+      db.syncEmail.set(id, { email, dni, sexo, nombreCompleto, ...estado });
+    }
+  };
+
+  return { kind: 'memory', syncEmail, cuentas, codigos, sesiones, vinculos, empresas, emails, enlaces, accesosSoporte, auditoria, metricas, _db: db };
 }
 
 module.exports = { createMemoryRepos };

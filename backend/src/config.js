@@ -50,6 +50,12 @@ const schema = z.object({
   RENAPER_PROXY_EMPRESA_ID: z.string().optional(),
   RENAPER_TIMEOUT_MS: z.coerce.number().int().default(20000),
 
+  // Carga del email verificado en las fichas de todas las empresas de iMedic. Sin clave queda apagada.
+  IMEDIC_API_KEY: z.string().optional(),
+  IMEDIC_API_URL: z.string().optional(),
+  IMEDIC_TIMEOUT_MS: z.coerce.number().int().default(120000),
+  IMEDIC_REVISAR_HORAS: z.coerce.number().int().min(1).default(24),
+
   MAIL_DISPLAY_NAME: z.string().default('MiSalud'),
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM: z.string().optional(),
@@ -85,6 +91,17 @@ function loadConfig(env = process.env) {
     throw new Error('SUPPORT_ACCESS_KEY debe tener al menos 24 caracteres');
   }
 
+  if (c.IMEDIC_API_KEY && c.IMEDIC_API_KEY.length < 32) {
+    throw new Error('IMEDIC_API_KEY debe tener al menos 32 caracteres');
+  }
+  // Por defecto, el mismo backend de iMedic que se usa para RENAPER.
+  const imedicApiUrl = (
+    c.IMEDIC_API_URL || String(c.RENAPER_PROXY_BASE_URL || '').replace(/\/integrations\/bot\/?$/, '/integrations/misalud')
+  ).replace(/\/$/, '');
+  if (c.IMEDIC_API_KEY && !c.MOCK_MODE && !/\/integrations\/misalud$/.test(imedicApiUrl)) {
+    throw new Error('IMEDIC_API_KEY requiere IMEDIC_API_URL (https://<iMedic>/api/integrations/misalud)');
+  }
+
   const devSecret = (name) => {
     if (c[name]) return c[name];
     if (c.NODE_ENV === 'production') throw new Error(`Falta ${name}`);
@@ -111,6 +128,7 @@ function loadConfig(env = process.env) {
     ...c,
     isProd: c.NODE_ENV === 'production',
     corsOrigins,
+    imedicApiUrl,
     renaperMode: c.MOCK_MODE ? 'mock' : c.RENAPER_MODE,
     emailTransport: c.MOCK_MODE ? 'console' : c.EMAIL_TRANSPORT,
     secrets: {
