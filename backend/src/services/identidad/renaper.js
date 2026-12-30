@@ -85,6 +85,13 @@ const mock = {
       ];
       return { ok: true, persona: personas[0], personas };
     }
+    if (d === '6353656') {
+      const personas = [
+        normalizarPersona({ numeroDocumento: d, apellido: 'PEREZ', nombres: 'ANA MARIA', sexo: 'F', fechaNacimiento: '1950-03-20' }),
+        normalizarPersona({ numeroDocumento: d, apellido: 'LOPEZ', nombres: 'CARLOS', sexo: 'M', fechaNacimiento: '1945-07-10' })
+      ];
+      return { ok: true, persona: personas[0], personas };
+    }
     const n = Number(d.slice(-4)) || 1;
     const fecha = `${1960 + (n % 40)}-${String((n % 12) + 1).padStart(2, '0')}-${String((n % 27) + 1).padStart(2, '0')}`;
     const declarado = String(nombreDeclarado || '').trim();

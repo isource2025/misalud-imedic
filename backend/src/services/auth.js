@@ -118,6 +118,19 @@ function tokenRegistro(persona) {
   return sealId({ t: 'reg', ...persona, exp: Date.now() + REGISTRO_IDENTIDAD_MIN * 60_000 });
 }
 
+/** Misma persona de RENAPER que ya quedó en una cuenta (el DNI puede compartirse entre dos). */
+function mismaPersonaRenaper(cuenta, persona) {
+  if (normalizeDni(cuenta.dni) !== normalizeDni(persona.dni)) return false;
+  const sexoC = sexoCuenta(cuenta.sexo);
+  const sexoP = sexoCuenta(persona.sexo);
+  if (sexoC !== 'X' && sexoP !== 'X' && sexoC !== sexoP) return false;
+  if (nameSimilarity(cuenta.nombreCompleto, persona.nombreCompleto) < 0.85) return false;
+  const fC = cuenta.fechaNacimiento ? String(cuenta.fechaNacimiento).slice(0, 10) : null;
+  const fP = persona.fechaNacimiento ? String(persona.fechaNacimiento).slice(0, 10) : null;
+  if (fC && fP && fC !== fP) return false;
+  return true;
+}
+
 /** Consulta RENAPER solo con el DNI y devuelve las personas para que el paciente elija la suya. */
 async function consultarIdentidadRegistro(dniRaw) {
   const dni = normalizeDni(dniRaw);
@@ -138,10 +151,18 @@ async function consultarIdentidadRegistro(dniRaw) {
   if (!resultado?.ok || !personas.length) {
     throw unprocessable('RENAPER no encontró una persona con ese DNI. Revisá el número e intentá de nuevo.', 'RENAPER_NO_ENCONTRADO');
   }
-  const unica = personas.length === 1 ? personas[0] : null;
+  const cuentasDni = await getRepos().cuentas.porDniTodos(dni);
+  const disponibles = personas.filter((p) => !cuentasDni.some((c) => mismaPersonaRenaper(c, p)));
+  if (!disponibles.length) {
+    throw unprocessable(
+      'Las personas de ese DNI ya tienen cuenta en MiSalud. Ingresá o recuperá tu contraseña.',
+      'REGISTRO_SIN_PERSONAS'
+    );
+  }
+  const unica = disponibles.length === 1 ? disponibles[0] : null;
   return {
-    personas,
-    multiples: personas.length > 1,
+    personas: disponibles,
+    multiples: disponibles.length > 1,
     ...(unica ? { persona: { dni: unica.dni, nombreCompleto: unica.nombreCompleto, sexo: unica.sexo, fechaNacimiento: unica.fechaNacimiento }, identidadToken: unica.identidadToken } : {})
   };
 }
@@ -166,16 +187,21 @@ async function registrar(datos) {
   const email = datos.email.trim().toLowerCase();
   const mismas = await repos.cuentas.porDniTodos(dni);
   const existenteMismoEmail = mismas.find((c) => c.email.toLowerCase() === email);
-  const verificada = mismas.find((c) => c.emailVerificadoEn);
+  const cuentasMismaPersona = mismas.filter((c) => mismaPersonaRenaper(c, persona));
+  const verificadaMismaPersona = cuentasMismaPersona.find((c) => c.emailVerificadoEn);
 
-  // Si ya hay cuenta verificada con ese DNI y el email no coincide, no revelamos datos: avisamos al dueño.
-  if (verificada && !existenteMismoEmail) {
-    await outbox.encolar(verificada.email, 'registro-existente', { nombre: primerNombre(verificada.nombreCompleto) });
+  // Misma persona de RENAPER (puede haber otra distinta con el mismo número de DNI).
+  if (verificadaMismaPersona && existenteMismoEmail?.id !== verificadaMismaPersona.id) {
+    await outbox.encolar(verificadaMismaPersona.email, 'registro-existente', { nombre: primerNombre(verificadaMismaPersona.nombreCompleto) });
     return RESPUESTA_REGISTRO;
   }
-  if (existenteMismoEmail?.emailVerificadoEn) {
+  if (existenteMismoEmail?.emailVerificadoEn && mismaPersonaRenaper(existenteMismoEmail, persona)) {
     await outbox.encolar(existenteMismoEmail.email, 'registro-existente', { nombre: primerNombre(existenteMismoEmail.nombreCompleto) });
     return RESPUESTA_REGISTRO;
+  }
+  const otraCuentaMismaPersona = cuentasMismaPersona.find((c) => c.email.toLowerCase() !== email);
+  if (otraCuentaMismaPersona) {
+    throw new HttpError(409, 'PERSONA_REGISTRADA', 'Esa persona ya tiene una cuenta en MiSalud. Ingresá o recuperá tu contraseña.');
   }
   if (await repos.cuentas.existeEmailVerificado(email, existenteMismoEmail?.id)) {
     throw new HttpError(409, 'EMAIL_EN_USO', 'Ese email ya está asociado a otra cuenta.');

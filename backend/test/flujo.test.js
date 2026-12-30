@@ -101,6 +101,45 @@ test('registro: un DNI con dos personas en RENAPER deja elegir cuál es', async 
   assert.equal(ok.body.cuenta.fechaNacimiento, '1948-11-08');
 });
 
+test('registro: una persona del DNI ya registrada no vuelve a ofrecerse', async () => {
+  const c = await cliente();
+  const dni = '6353656';
+  const idn1 = await c.post('/api/auth/registro/identidad', { dni });
+  assert.equal(idn1.status, 200);
+  assert.equal(idn1.body.personas.length, 2);
+
+  const ana = idn1.body.personas.find((p) => p.sexo === 'F');
+  const altaAna = await c.post('/api/auth/registro', {
+    identidadToken: ana.identidadToken,
+    email: 'ana.6353656@ejemplo.com',
+    telefono: '3794123456',
+    password: 'una-clave-segura'
+  });
+  assert.equal(altaAna.status, 202);
+  await c.post('/api/auth/email/verificar', { dni, codigo: altaAna.body.codigoDemo });
+
+  const idn2 = await c.post('/api/auth/registro/identidad', { dni });
+  assert.equal(idn2.status, 200);
+  assert.equal(idn2.body.multiples, false);
+  assert.equal(idn2.body.personas.length, 1);
+  assert.equal(idn2.body.persona.nombreCompleto, 'Carlos Lopez');
+  assert.equal(idn2.body.personas[0].nombreCompleto, 'Carlos Lopez');
+
+  const carlos = idn2.body.personas[0];
+  const altaCarlos = await c.post('/api/auth/registro', {
+    identidadToken: carlos.identidadToken,
+    email: 'carlos.6353656@ejemplo.com',
+    telefono: '3794999888',
+    password: 'otra-clave-segura-12'
+  });
+  assert.equal(altaCarlos.status, 202);
+  await c.post('/api/auth/email/verificar', { identificador: 'carlos.6353656@ejemplo.com', codigo: altaCarlos.body.codigoDemo });
+
+  const idn3 = await c.post('/api/auth/registro/identidad', { dni });
+  assert.equal(idn3.status, 422);
+  assert.equal(idn3.body.error.code, 'REGISTRO_SIN_PERSONAS');
+});
+
 test('flujo completo: registro → email → atenciones → detalle', async () => {
   const c = await cliente();
   const idn = await c.post('/api/auth/registro/identidad', { dni: '28.765.433' });
