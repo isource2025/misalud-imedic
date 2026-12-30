@@ -59,7 +59,11 @@ const imedicProxy = {
 };
 
 // Mock: DNI terminado en 0 → no encontrado. El demo 30123456 es María Laura Gómez.
-// Para cualquier otro DNI devuelve el nombre declarado en la cuenta (así el flujo completo se puede probar).
+// Si la cuenta ya declaró un nombre, lo devuelve (así la validación posterior sigue coincidiendo).
+// Si solo llega el DNI, arma una persona estable a partir del número, para poder confirmarla en el registro.
+const NOMBRES_MOCK = ['ANA', 'JUAN', 'LUCIA', 'PEDRO', 'SOFIA', 'MARTIN', 'VALENTINA', 'DIEGO'];
+const APELLIDOS_MOCK = ['PEREZ', 'GONZALEZ', 'RODRIGUEZ', 'LOPEZ', 'MARTINEZ', 'SANCHEZ', 'FERNANDEZ'];
+
 const mock = {
   nombre: 'mock',
   async consultar({ dni, sexo, nombreDeclarado }) {
@@ -71,9 +75,22 @@ const mock = {
     }
     const n = Number(d.slice(-4)) || 1;
     const fecha = `${1960 + (n % 40)}-${String((n % 12) + 1).padStart(2, '0')}-${String((n % 27) + 1).padStart(2, '0')}`;
-    const partes = String(nombreDeclarado || 'Paciente Demo').trim().split(/\s+/);
-    const apellido = partes.length > 1 ? partes.pop() : 'Demo';
-    return { ok: true, persona: normalizarPersona({ numeroDocumento: d, apellido, nombres: partes.join(' '), sexo, fechaNacimiento: fecha }) };
+    const declarado = String(nombreDeclarado || '').trim();
+    if (declarado) {
+      const partes = declarado.split(/\s+/);
+      const apellido = partes.length > 1 ? partes.pop() : 'Demo';
+      return { ok: true, persona: normalizarPersona({ numeroDocumento: d, apellido, nombres: partes.join(' ') || 'Paciente', sexo, fechaNacimiento: fecha }) };
+    }
+    return {
+      ok: true,
+      persona: normalizarPersona({
+        numeroDocumento: d,
+        apellido: APELLIDOS_MOCK[Math.floor(n / 3) % APELLIDOS_MOCK.length],
+        nombres: NOMBRES_MOCK[n % NOMBRES_MOCK.length],
+        sexo: sexo || (n % 2 === 0 ? 'F' : 'M'),
+        fechaNacimiento: fecha
+      })
+    };
   }
 };
 

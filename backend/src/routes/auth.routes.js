@@ -17,6 +17,18 @@ router.get('/csrf', (req, res) => {
 });
 
 router.post(
+  '/registro/identidad',
+  rl.registroIdentidadIp,
+  validate(s.registroIdentidad),
+  rl.registroIdentidadDni,
+  asyncHandler(async (req, res) => {
+    const r = await auth.consultarIdentidadRegistro(req.body.dni);
+    auditar(req, { accion: 'registro_identidad' });
+    res.json(r);
+  })
+);
+
+router.post(
   '/registro',
   rl.registroIp,
   validate(s.registro),

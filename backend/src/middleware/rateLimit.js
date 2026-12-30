@@ -59,6 +59,8 @@ module.exports = {
   loginIp: porIp(30, 15),
   loginDni: porDni(8, 15),
   registroIp: porIp(10, 60),
+  registroIdentidadIp: porIp(20, 15),
+  registroIdentidadDni: porDni(8, 15),
   codigoIp: porIp(20, 15),
   codigoDni: porDni(5, 15),
   passwordDni: porDni(5, 60),

@@ -49,9 +49,37 @@ test('datos clínicos requieren sesión', async () => {
   assert.equal(r.status, 401);
 });
 
-test('flujo completo: registro → email → identidad RENAPER → atenciones → detalle', async () => {
+test('registro: el DNI consulta RENAPER y el alta usa ese nombre', async () => {
   const c = await cliente();
-  const datos = { dni: '28.765.433', sexo: 'M', nombreCompleto: 'Juan Pablo Pérez', email: 'juan@ejemplo.com', password: 'una-clave-segura' };
+  const noEsta = await c.post('/api/auth/registro/identidad', { dni: '28765430' });
+  assert.equal(noEsta.status, 422);
+  assert.equal(noEsta.body.error.code, 'RENAPER_NO_ENCONTRADO');
+
+  const idn = await c.post('/api/auth/registro/identidad', { dni: '28.765.433' });
+  assert.equal(idn.status, 200);
+  assert.equal(idn.body.persona.dni, '28765433');
+  assert.ok(idn.body.persona.nombreCompleto.length >= 3);
+  assert.ok(idn.body.identidadToken);
+  assert.equal(idn.body.persona.email, undefined);
+
+  const sinToken = await c.post('/api/auth/registro', { email: 'juan@ejemplo.com', telefono: '3794123456', password: 'una-clave-segura' });
+  assert.equal(sinToken.status, 400);
+
+  const adulterado = await c.post('/api/auth/registro', {
+    identidadToken: `${idn.body.identidadToken}xx`,
+    email: 'juan@ejemplo.com',
+    telefono: '3794123456',
+    password: 'una-clave-segura'
+  });
+  assert.equal(adulterado.status, 400);
+  assert.equal(adulterado.body.error.code, 'IDENTIDAD_VENCIDA');
+});
+
+test('flujo completo: registro → email → atenciones → detalle', async () => {
+  const c = await cliente();
+  const idn = await c.post('/api/auth/registro/identidad', { dni: '28.765.433' });
+  assert.equal(idn.status, 200);
+  const datos = { identidadToken: idn.body.identidadToken, email: 'juan@ejemplo.com', password: 'una-clave-segura' };
   const sinTelefono = await c.post('/api/auth/registro', datos);
   assert.equal(sinTelefono.status, 400);
   assert.ok(sinTelefono.body.error.campos.telefono);
@@ -65,19 +93,9 @@ test('flujo completo: registro → email → identidad RENAPER → atenciones �
 
   const ok = await c.post('/api/auth/email/verificar', { dni: '28765433', codigo: reg.body.codigoDemo });
   assert.equal(ok.status, 200);
-  assert.equal(ok.body.cuenta.identidadVerificada, false);
-
-  const sinIdentidad = await c.agent.get('/api/atenciones');
-  assert.equal(sinIdentidad.status, 403);
-  assert.equal(sinIdentidad.body.error.code, 'IDENTIDAD_NO_VERIFICADA');
-
-  const foto = await c.post('/api/auth/identidad/verificar', { metodo: 'renaper_foto' });
-  assert.equal(foto.status, 501);
-
-  const idv = await c.post('/api/auth/identidad/verificar', { metodo: 'renaper_dni' });
-  assert.equal(idv.status, 200);
-  assert.equal(idv.body.cuenta.identidadVerificada, true);
-  assert.ok(idv.body.clinicas.every((x) => x.confirmado >= 1));
+  assert.equal(ok.body.cuenta.identidadVerificada, true);
+  assert.equal(ok.body.cuenta.nombreCompleto, idn.body.persona.nombreCompleto);
+  assert.equal(ok.body.cuenta.sexo, idn.body.persona.sexo);
 
   const lista = await c.agent.get('/api/atenciones');
   assert.equal(lista.status, 200);
@@ -99,6 +117,38 @@ test('flujo completo: registro → email → identidad RENAPER → atenciones �
 
   const adulterado = await c.agent.get(`/api/atenciones/${conEpicrisis.id.slice(0, -2)}xx`);
   assert.equal(adulterado.status, 404);
+});
+
+test('cuenta sin identidad previa todavía puede validar con RENAPER', async () => {
+  const { getRepos } = require('../src/repos');
+  const { hashPassword } = require('../src/services/auth');
+  const dni = '25999887';
+  const password = 'clave-legacy-segura';
+  const cuenta = await getRepos().cuentas.crear({
+    dni,
+    sexo: 'F',
+    nombreCompleto: 'Lucia Perez',
+    email: 'legacy.identidad@ejemplo.com',
+    telefono: '+543794111111',
+    passwordHash: await hashPassword(password)
+  });
+  await getRepos().cuentas.actualizar(cuenta.id, { emailVerificadoEn: new Date() });
+
+  const c = await cliente();
+  const login = await c.post('/api/auth/login', { dni, password });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.cuenta.identidadVerificada, false);
+
+  const sinIdentidad = await c.agent.get('/api/atenciones');
+  assert.equal(sinIdentidad.status, 403);
+  assert.equal(sinIdentidad.body.error.code, 'IDENTIDAD_NO_VERIFICADA');
+
+  const foto = await c.post('/api/auth/identidad/verificar', { metodo: 'renaper_foto' });
+  assert.equal(foto.status, 501);
+
+  const idv = await c.post('/api/auth/identidad/verificar', { metodo: 'renaper_dni' });
+  assert.equal(idv.status, 200);
+  assert.equal(idv.body.cuenta.identidadVerificada, true);
 });
 
 test('cuenta demo: ficha duplicada vinculada y homónimo descartado', async () => {

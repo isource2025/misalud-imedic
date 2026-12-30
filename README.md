@@ -29,15 +29,18 @@ cd frontend && npm install && npm run dev
   y en Sarmiento, más un homónimo descartado.
 - **Soporte local:** `SUPPORT_ACCESS_KEY=clave-de-soporte-para-tests-ok npm run mock` y abrí `/soporte`.
 - **Registro:** cualquier DNI que no termine en 0 (los que terminan en 0 simulan "RENAPER no lo encontró").
-  El código de verificación aparece en pantalla y en la consola del backend. Al validar la identidad, el mock
-  crea fichas de ejemplo en ambas clínicas para que el portal tenga datos.
+  El primer paso muestra la persona de RENAPER para confirmarla. El código de verificación aparece en pantalla
+  y en la consola del backend. Al verificar el email, el mock crea fichas de ejemplo en ambas clínicas.
 - **Clínica caída:** `MOCK_CLINICA_CAIDA=101 npm run mock` muestra el aviso de clínica no disponible.
 - Tests del backend: `cd backend && npm test`.
 
 ## Qué hace el MVP
 
-1. **Registro:** DNI, sexo, nombre, email y contraseña. Se verifica el email con un código de 6 dígitos.
-2. **Identidad:** validación contra RENAPER **solo con el número de DNI** (a través del endpoint de iMedic SaaS).
+1. **Registro:** primero solo el DNI. Se consulta RENAPER y el paciente confirma la persona (o vuelve a escribir el DNI).
+   Después se piden email, teléfono y contraseña; el nombre, el sexo y la fecha de nacimiento salen de RENAPER.
+   Se verifica el email con un código de 6 dígitos.
+2. **Identidad:** las cuentas nuevas quedan validadas en el registro. Las cuentas que todavía no validaron
+   siguen pudiendo hacerlo contra RENAPER **solo con el número de DNI** (a través del endpoint de iMedic SaaS).
    La validación con foto del DNI ya tiene lugar en la API (`metodo: "renaper_foto"`) y responde 501 por ahora.
 3. **Vínculos:** busca el DNI en cada clínica habilitada y confirma la ficha si coinciden DNI y nombre, sin importar
    el orden de nombre y apellido ni diferencias en la fecha de nacimiento o el sexo. Si el nombre no alcanza, se

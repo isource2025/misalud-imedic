@@ -35,16 +35,14 @@ async function demo() {
 
 async function otraCuenta() {
   const c = await cliente();
+  const idn = await c.post('/api/auth/registro/identidad', { dni: '27111222' });
   const reg = await c.post('/api/auth/registro', {
-    dni: '27111222',
-    sexo: 'M',
-    nombreCompleto: 'Pedro Otro',
+    identidadToken: idn.body.identidadToken,
     email: 'pedro.otro@ejemplo.com',
     telefono: '3794111222',
     password: 'otra-clave-segura'
   });
   await c.post('/api/auth/email/verificar', { dni: '27111222', codigo: reg.body.codigoDemo });
-  await c.post('/api/auth/identidad/verificar', { metodo: 'renaper_dni' });
   return c;
 }
 
