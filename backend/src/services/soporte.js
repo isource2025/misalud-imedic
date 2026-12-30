@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { config } = require('../config');
 const { getRepos } = require('../repos');
 const { randomToken, sha256 } = require('../lib/crypto');
-const { normalizeDni } = require('../lib/text');
+const { normalizeDni, nameSimilarity } = require('../lib/text');
 const { badRequest, notFound, gone, unauthorized, unprocessable, HttpError } = require('../lib/errors');
 const sessions = require('./sessions');
 const auth = require('./auth');
@@ -144,15 +144,25 @@ async function consultarRenaper(dniRaw) {
   if (!resultado.ok) {
     throw unprocessable('RENAPER no encontró una persona con ese DNI.', 'RENAPER_NO_ENCONTRADO');
   }
-  const p = resultado.persona;
-  return {
-    persona: {
-      dni: p.dni || dni,
-      nombreCompleto: p.nombreCompleto,
-      sexo: p.sexo || null,
-      fechaNacimiento: p.fechaNacimiento || null
-    }
-  };
+  const lista = (resultado.personas?.length ? resultado.personas : [resultado.persona]).map((p) => ({
+    dni: p.dni || dni,
+    nombreCompleto: p.nombreCompleto,
+    sexo: p.sexo || null,
+    fechaNacimiento: p.fechaNacimiento || null
+  }));
+  return { persona: lista[0], personas: lista, multiples: lista.length > 1 };
+}
+
+/** Si el DNI es de más de una persona, elige la que coincide con la cuenta. */
+function personaParaCuenta(personas, cuenta) {
+  if (personas.length === 1) return personas[0];
+  const delSexo = cuenta.sexo && cuenta.sexo !== 'X' ? personas.filter((p) => !p.sexo || p.sexo === cuenta.sexo) : personas;
+  const pool = delSexo.length ? delSexo : personas;
+  const orden = pool
+    .map((p) => ({ p, sim: nameSimilarity(cuenta.nombreCompleto, p.nombreCompleto) }))
+    .sort((a, b) => b.sim - a.sim);
+  if (orden[0]?.sim >= 0.5) return orden[0].p;
+  throw unprocessable('Ese DNI corresponde a más de una persona en RENAPER y ninguna coincide con esta cuenta.', 'RENAPER_MULTIPLE');
 }
 
 /**
@@ -163,7 +173,8 @@ async function aplicarRenaper(id, { dni: dniRaw, operador } = {}) {
   const repos = getRepos();
   const cuenta = await buscarCuentaPorId(id);
   const dni = normalizeDni(dniRaw || cuenta.dni);
-  const { persona } = await consultarRenaper(dni);
+  const consulta = await consultarRenaper(dni);
+  const persona = personaParaCuenta(consulta.personas, cuenta);
 
   const patch = {
     dni: persona.dni,

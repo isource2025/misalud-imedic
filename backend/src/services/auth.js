@@ -103,7 +103,22 @@ function sexoCuenta(valor) {
   return valor === 'M' || valor === 'F' || valor === 'X' ? valor : 'X';
 }
 
-/** Consulta RENAPER solo con el DNI y devuelve la persona para que el paciente la confirme. */
+function personaRegistro(p, dni) {
+  const nombreCompleto = String(p?.nombreCompleto || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  if (nombreCompleto.length < 3) return null;
+  return {
+    dni,
+    nombreCompleto,
+    sexo: sexoCuenta(p.sexo),
+    fechaNacimiento: p.fechaNacimiento || null
+  };
+}
+
+function tokenRegistro(persona) {
+  return sealId({ t: 'reg', ...persona, exp: Date.now() + REGISTRO_IDENTIDAD_MIN * 60_000 });
+}
+
+/** Consulta RENAPER solo con el DNI y devuelve las personas para que el paciente elija la suya. */
 async function consultarIdentidadRegistro(dniRaw) {
   const dni = normalizeDni(dniRaw);
   let resultado;
@@ -112,19 +127,22 @@ async function consultarIdentidadRegistro(dniRaw) {
   } catch (err) {
     throw new HttpError(503, 'RENAPER_NO_DISPONIBLE', 'No pudimos consultar RENAPER en este momento. Probá de nuevo en unos minutos.');
   }
-  const p = resultado?.persona;
-  if (!resultado?.ok || !p?.nombreCompleto || String(p.nombreCompleto).trim().length < 3) {
+  const crudas = resultado?.personas?.length ? resultado.personas : resultado?.persona ? [resultado.persona] : [];
+  const personas = [];
+  for (const cruda of crudas) {
+    const persona = personaRegistro(cruda, dni);
+    if (!persona) continue;
+    if (personas.some((x) => x.nombreCompleto === persona.nombreCompleto && x.sexo === persona.sexo && x.fechaNacimiento === persona.fechaNacimiento)) continue;
+    personas.push({ ...persona, identidadToken: tokenRegistro(persona) });
+  }
+  if (!resultado?.ok || !personas.length) {
     throw unprocessable('RENAPER no encontró una persona con ese DNI. Revisá el número e intentá de nuevo.', 'RENAPER_NO_ENCONTRADO');
   }
-  const persona = {
-    dni,
-    nombreCompleto: String(p.nombreCompleto).trim().replace(/\s+/g, ' ').slice(0, 200),
-    sexo: sexoCuenta(p.sexo),
-    fechaNacimiento: p.fechaNacimiento || null
-  };
+  const unica = personas.length === 1 ? personas[0] : null;
   return {
-    identidadToken: sealId({ t: 'reg', ...persona, exp: Date.now() + REGISTRO_IDENTIDAD_MIN * 60_000 }),
-    persona
+    personas,
+    multiples: personas.length > 1,
+    ...(unica ? { persona: { dni: unica.dni, nombreCompleto: unica.nombreCompleto, sexo: unica.sexo, fechaNacimiento: unica.fechaNacimiento }, identidadToken: unica.identidadToken } : {})
   };
 }
 
@@ -320,10 +338,13 @@ async function verificarIdentidad(cuenta, { metodo = 'renaper_dni', fotoDni } = 
     throw unprocessable('RENAPER no encontró una persona con ese DNI.', 'RENAPER_NO_ENCONTRADO');
   }
 
-  const p = resultado.persona;
-  const sexoOk = !p.sexo || cuenta.sexo === 'X' || p.sexo === cuenta.sexo;
-  const nombreOk = nameSimilarity(cuenta.nombreCompleto, `${p.nombres} ${p.apellido}`) >= 0.5;
-  if (!sexoOk || !nombreOk) {
+  const candidatas = resultado.personas?.length ? resultado.personas : [resultado.persona];
+  const p = candidatas.find((persona) => {
+    const sexoOk = !persona.sexo || cuenta.sexo === 'X' || persona.sexo === cuenta.sexo;
+    const nombreOk = nameSimilarity(cuenta.nombreCompleto, `${persona.nombres} ${persona.apellido}`) >= 0.5;
+    return sexoOk && nombreOk;
+  });
+  if (!p) {
     auditar?.({ accion: 'identidad_verificar', resultado: 'no_coincide' });
     throw unprocessable(
       'Los datos de tu cuenta no coinciden con RENAPER. Revisá que el nombre y el sexo sean los de tu DNI.',

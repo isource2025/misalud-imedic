@@ -75,6 +75,32 @@ test('registro: el DNI consulta RENAPER y el alta usa ese nombre', async () => {
   assert.equal(adulterado.body.error.code, 'IDENTIDAD_VENCIDA');
 });
 
+test('registro: un DNI con dos personas en RENAPER deja elegir cuál es', async () => {
+  const c = await cliente();
+  const idn = await c.post('/api/auth/registro/identidad', { dni: '6.350.529' });
+  assert.equal(idn.status, 200);
+  assert.equal(idn.body.multiples, true);
+  assert.equal(idn.body.personas.length, 2);
+  assert.equal(idn.body.identidadToken, undefined);
+  const nombres = idn.body.personas.map((p) => p.nombreCompleto).sort();
+  assert.deepEqual(nombres, ['Jorge Alberto Sacco', 'Maria Beatriz Escobar']);
+  assert.ok(idn.body.personas.every((p) => p.identidadToken && p.dni === '6350529'));
+
+  const elegida = idn.body.personas.find((p) => p.sexo === 'F');
+  const reg = await c.post('/api/auth/registro', {
+    identidadToken: elegida.identidadToken,
+    email: 'beatriz.escobar@ejemplo.com',
+    telefono: '3794123456',
+    password: 'una-clave-segura'
+  });
+  assert.equal(reg.status, 202);
+  const ok = await c.post('/api/auth/email/verificar', { dni: '6350529', codigo: reg.body.codigoDemo });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.cuenta.nombreCompleto, 'Maria Beatriz Escobar');
+  assert.equal(ok.body.cuenta.sexo, 'F');
+  assert.equal(ok.body.cuenta.fechaNacimiento, '1948-11-08');
+});
+
 test('flujo completo: registro → email → atenciones → detalle', async () => {
   const c = await cliente();
   const idn = await c.post('/api/auth/registro/identidad', { dni: '28.765.433' });

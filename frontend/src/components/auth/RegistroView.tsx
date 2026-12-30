@@ -27,6 +27,7 @@ type PersonaRenaper = {
   nombreCompleto: string;
   sexo: "F" | "M" | "X";
   fechaNacimiento: string | null;
+  identidadToken: string;
 };
 
 function fuerza(pw: string) {
@@ -48,6 +49,7 @@ export function RegistroView() {
   const router = useRouter();
   const [paso, setPaso] = useState(0);
   const [dni, setDni] = useState("");
+  const [opciones, setOpciones] = useState<PersonaRenaper[]>([]);
   const [persona, setPersona] = useState<PersonaRenaper | null>(null);
   const [identidadToken, setIdentidadToken] = useState("");
   const [form, setForm] = useState({ email: "", telefono: "", password: "" });
@@ -81,11 +83,18 @@ export function RegistroView() {
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   function volverAEscribirDni() {
+    setOpciones([]);
     setPersona(null);
     setIdentidadToken("");
     setDni("");
     setError(null);
     setErrores({});
+  }
+
+  function elegirPersona(elegida: PersonaRenaper) {
+    setPersona(elegida);
+    setIdentidadToken(elegida.identidadToken);
+    setError(null);
   }
 
   async function validarIdentidad(e: FormEvent) {
@@ -99,13 +108,19 @@ export function RegistroView() {
     setErrores({});
     setEnviando(true);
     try {
-      const r = await api<{ identidadToken: string; persona: PersonaRenaper }>("/auth/registro/identidad", {
+      const r = await api<{ personas: PersonaRenaper[]; persona?: PersonaRenaper; identidadToken?: string }>("/auth/registro/identidad", {
         method: "POST",
         body: { dni: limpio },
       });
+      const personas = r.personas?.length ? r.personas : r.persona && r.identidadToken ? [{ ...r.persona, identidadToken: r.identidadToken }] : [];
+      if (!personas.length) throw new ApiError(422, "RENAPER_NO_ENCONTRADO", "RENAPER no encontró una persona con ese DNI.");
       setDni(limpio);
-      setPersona(r.persona);
-      setIdentidadToken(r.identidadToken);
+      setOpciones(personas);
+      if (personas.length === 1) elegirPersona(personas[0]);
+      else {
+        setPersona(null);
+        setIdentidadToken("");
+      }
     } catch (err) {
       if (err instanceof ApiError && err.campos) setErrores(err.campos);
       else setError(mensajeError(err));
@@ -186,7 +201,7 @@ export function RegistroView() {
       </div>
 
       <AnimatePresence mode="wait">
-        {paso === 0 && !persona && (
+        {paso === 0 && !persona && opciones.length === 0 && (
           <motion.form key="identidad" {...slide} onSubmit={validarIdentidad} className="space-y-4" noValidate>
             <div className="mb-6">
               <h1 className="text-[28px] font-semibold tracking-tight">Validá tu identidad</h1>
@@ -215,6 +230,42 @@ export function RegistroView() {
           </motion.form>
         )}
 
+        {paso === 0 && !persona && opciones.length > 1 && (
+          <motion.div key="elegir" {...slide} className="space-y-4">
+            <div className="mb-2">
+              <h1 className="text-[28px] font-semibold tracking-tight">Elegí quién sos</h1>
+              <p className="mt-1.5 text-slate-500">
+                El DNI {formatearDni(dni)} corresponde a {opciones.length} personas en RENAPER. Elegí la correcta para cargar tus datos.
+              </p>
+            </div>
+            <div className="space-y-2.5">
+              {opciones.map((opcion) => (
+                <button
+                  key={`${opcion.sexo}-${opcion.nombreCompleto}-${opcion.fechaNacimiento || ""}`}
+                  type="button"
+                  onClick={() => elegirPersona(opcion)}
+                  className="flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-brand-500 hover:bg-brand-50/40"
+                >
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                    <IdCard className="size-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-base font-semibold text-ink">{opcion.nombreCompleto}</span>
+                    <span className="mt-1 block text-sm text-slate-500">
+                      {SEXO[opcion.sexo] || opcion.sexo}
+                      {opcion.fechaNacimiento ? ` · Nac. ${fechaLarga(opcion.fechaNacimiento)}` : ""}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {error && <Alert tone="error">{error}</Alert>}
+            <Button type="button" size="lg" variant="secondary" className="w-full" onClick={volverAEscribirDni}>
+              No soy ninguna, volver a escribir el DNI
+            </Button>
+          </motion.div>
+        )}
+
         {paso === 0 && persona && (
           <motion.div key="persona" {...slide} className="space-y-4">
             <div className="mb-2">
@@ -240,9 +291,24 @@ export function RegistroView() {
             <Button type="button" size="lg" className="w-full" onClick={() => setPaso(1)}>
               Sí, soy yo
             </Button>
-            <Button type="button" size="lg" variant="secondary" className="w-full" onClick={volverAEscribirDni}>
-              No, volver a escribir el DNI
-            </Button>
+            {opciones.length > 1 ? (
+              <Button
+                type="button"
+                size="lg"
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  setPersona(null);
+                  setIdentidadToken("");
+                }}
+              >
+                Elegir otra persona
+              </Button>
+            ) : (
+              <Button type="button" size="lg" variant="secondary" className="w-full" onClick={volverAEscribirDni}>
+                No, volver a escribir el DNI
+              </Button>
+            )}
           </motion.div>
         )}
 
