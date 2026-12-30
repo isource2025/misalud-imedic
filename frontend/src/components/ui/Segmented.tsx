@@ -12,12 +12,14 @@ export function Segmented<T extends string>({
   options,
   className,
   ariaLabel,
+  envolver = false,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: Opcion<T>[];
   className?: string;
   ariaLabel: string;
+  envolver?: boolean;
 }) {
   const id = useId();
   return (
@@ -33,6 +35,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={clsx(
               "relative flex-1 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition-colors",
+              envolver && "min-h-10 px-3 text-center max-sm:basis-[calc(50%-0.125rem)] sm:px-3.5",
               active ? "text-brand-700" : "text-slate-500 hover:text-slate-700"
             )}
           >

@@ -96,11 +96,13 @@ export default function AtencionesPage() {
           )}
         </div>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-          <div className="overflow-x-auto">
+          <div className="min-w-0">
             <Segmented
               ariaLabel="Tipo de atención"
               value={tipo}
               onChange={setTipo}
+              envolver
+              className="flex w-full flex-wrap sm:inline-flex sm:w-auto sm:flex-nowrap"
               options={[
                 { value: "todos", label: "Todas" },
                 { value: "ambulatorio", label: "Ambulatorio" },
@@ -109,12 +111,12 @@ export default function AtencionesPage() {
               ]}
             />
           </div>
-          <div className="flex items-center gap-2 lg:ml-auto">
+          <div className="flex min-w-0 items-center gap-2 lg:ml-auto">
             <label className="sr-only" htmlFor="desde">Desde</label>
-            <input id="desde" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm text-slate-600 outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100" />
-            <span className="text-slate-300">—</span>
+            <input id="desde" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 px-2 text-sm text-slate-600 outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100 sm:px-3" />
+            <span className="shrink-0 text-slate-300">—</span>
             <label className="sr-only" htmlFor="hasta">Hasta</label>
-            <input id="hasta" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm text-slate-600 outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100" />
+            <input id="hasta" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 px-2 text-sm text-slate-600 outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100 sm:px-3" />
           </div>
         </div>
       </motion.div>
@@ -147,7 +149,7 @@ export default function AtencionesPage() {
                         layout
                         initial={{ opacity: 0, y: 12 }}
                         animate={{ opacity: 1, y: 0, transition: { delay: Math.min(i, 6) * 0.04 } }}
-                        className="relative"
+                        className="relative min-w-0"
                       >
                         <span className="absolute -left-[23px] top-1/2 size-3 -translate-y-1/2 rounded-full border-2 border-white bg-brand-500 shadow sm:-left-[31px]" />
                         <AtencionCard a={a} />
