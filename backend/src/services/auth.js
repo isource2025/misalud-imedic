@@ -11,6 +11,7 @@ const vinculos = require('./vinculos');
 const { normalizeDni, nameSimilarity, maskEmail } = require('../lib/text');
 const { sealId, openId } = require('../lib/crypto');
 const { HttpError, unprocessable, forbidden } = require('../lib/errors');
+const logger = require('../lib/logger');
 
 const SELECCION_MIN = 15;
 
@@ -96,9 +97,54 @@ const RESPUESTA_REGISTRO = {
   mensaje: 'Si los datos son correctos, te enviamos un código de 6 dígitos a tu email.'
 };
 
+const REGISTRO_IDENTIDAD_MIN = 30;
+
+function sexoCuenta(valor) {
+  return valor === 'M' || valor === 'F' || valor === 'X' ? valor : 'X';
+}
+
+/** Consulta RENAPER solo con el DNI y devuelve la persona para que el paciente la confirme. */
+async function consultarIdentidadRegistro(dniRaw) {
+  const dni = normalizeDni(dniRaw);
+  let resultado;
+  try {
+    resultado = await getRenaperProvider().consultar({ dni });
+  } catch (err) {
+    throw new HttpError(503, 'RENAPER_NO_DISPONIBLE', 'No pudimos consultar RENAPER en este momento. Probá de nuevo en unos minutos.');
+  }
+  const p = resultado?.persona;
+  if (!resultado?.ok || !p?.nombreCompleto || String(p.nombreCompleto).trim().length < 3) {
+    throw unprocessable('RENAPER no encontró una persona con ese DNI. Revisá el número e intentá de nuevo.', 'RENAPER_NO_ENCONTRADO');
+  }
+  const persona = {
+    dni,
+    nombreCompleto: String(p.nombreCompleto).trim().replace(/\s+/g, ' ').slice(0, 200),
+    sexo: sexoCuenta(p.sexo),
+    fechaNacimiento: p.fechaNacimiento || null
+  };
+  return {
+    identidadToken: sealId({ t: 'reg', ...persona, exp: Date.now() + REGISTRO_IDENTIDAD_MIN * 60_000 }),
+    persona
+  };
+}
+
+function personaDesdeToken(token) {
+  const payload = openId(token);
+  if (!payload || payload.t !== 'reg' || !payload.dni || !payload.nombreCompleto || Number(payload.exp) < Date.now()) {
+    throw new HttpError(400, 'IDENTIDAD_VENCIDA', 'La validación de identidad venció. Volvé a ingresar tu DNI.');
+  }
+  return {
+    dni: normalizeDni(payload.dni),
+    nombreCompleto: String(payload.nombreCompleto).trim().replace(/\s+/g, ' ').slice(0, 200),
+    sexo: sexoCuenta(payload.sexo),
+    fechaNacimiento: payload.fechaNacimiento || null
+  };
+}
+
 async function registrar(datos) {
   const repos = getRepos();
-  const dni = normalizeDni(datos.dni);
+  const persona = personaDesdeToken(datos.identidadToken);
+  const dni = persona.dni;
   const email = datos.email.trim().toLowerCase();
   const mismas = await repos.cuentas.porDniTodos(dni);
   const existenteMismoEmail = mismas.find((c) => c.email.toLowerCase() === email);
@@ -118,11 +164,14 @@ async function registrar(datos) {
   }
 
   const fields = {
-    sexo: datos.sexo,
-    nombreCompleto: datos.nombreCompleto.trim().replace(/\s+/g, ' '),
+    sexo: persona.sexo,
+    nombreCompleto: persona.nombreCompleto,
     email,
     telefono: datos.telefono || null,
-    passwordHash: await hashPassword(datos.password)
+    passwordHash: await hashPassword(datos.password),
+    fechaNacimiento: persona.fechaNacimiento,
+    identidadVerificadaEn: new Date(),
+    metodoIdentidad: 'renaper_dni'
   };
   // Un registro sin email verificado no da acceso a nada: se puede rehacer.
   const cuenta = existenteMismoEmail
@@ -158,7 +207,12 @@ async function verificarEmail(identificador, codigo, seleccion) {
   if (await repos.cuentas.existeEmailVerificado(cuenta.email, cuenta.id)) {
     throw new HttpError(409, 'EMAIL_EN_USO', 'Ese email ya está asociado a otra cuenta.');
   }
-  return repos.cuentas.actualizar(cuenta.id, { emailVerificadoEn: new Date() });
+  const verificada = await repos.cuentas.actualizar(cuenta.id, { emailVerificadoEn: new Date() });
+  // La identidad ya se confirmó con RENAPER al registrarse: al validar el email buscamos las fichas.
+  if (verificada.identidadVerificadaEn) {
+    await prepararAccesoClinico(verificada).catch((err) => logger.warn('vinculos_post_email', { error: err.message }));
+  }
+  return verificada;
 }
 
 /**
@@ -277,10 +331,6 @@ async function verificarIdentidad(cuenta, { metodo = 'renaper_dni', fotoDni } = 
     );
   }
 
-  if (config.MOCK_MODE) {
-    require('../clinicas/mockSource').asegurarPaciente({ dni: cuenta.dni, nombre: `${p.apellido} ${p.nombres}`, sexo: p.sexo || cuenta.sexo, fechaNacimiento: p.fechaNacimiento });
-  }
-
   const actualizada = await getRepos().cuentas.actualizar(cuenta.id, {
     identidadVerificadaEn: new Date(),
     metodoIdentidad: metodo,
@@ -290,11 +340,28 @@ async function verificarIdentidad(cuenta, { metodo = 'renaper_dni', fotoDni } = 
     ...(p.sexo ? { sexo: p.sexo } : {})
   });
   auditar?.({ accion: 'identidad_verificar', resultado: 'ok' });
-  const clinicas = await vinculos.buscar(actualizada, { auditar });
+  const clinicas = await prepararAccesoClinico(actualizada, auditar, p);
   return { cuenta: actualizada, clinicas };
 }
 
+/** En mock crea fichas de ejemplo; después busca al paciente en las clínicas habilitadas. */
+async function prepararAccesoClinico(cuenta, auditar, personaRenaper) {
+  if (config.MOCK_MODE) {
+    const nombre = personaRenaper?.apellido && personaRenaper?.nombres
+      ? `${personaRenaper.apellido} ${personaRenaper.nombres}`
+      : cuenta.nombreCompleto;
+    require('../clinicas/mockSource').asegurarPaciente({
+      dni: cuenta.dni,
+      nombre,
+      sexo: personaRenaper?.sexo || cuenta.sexo,
+      fechaNacimiento: personaRenaper?.fechaNacimiento || cuenta.fechaNacimiento
+    });
+  }
+  return vinculos.buscar(cuenta, { auditar });
+}
+
 module.exports = {
+  consultarIdentidadRegistro,
   registrar,
   reenviarCodigoEmail,
   verificarEmail,

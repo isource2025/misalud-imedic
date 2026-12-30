@@ -3,22 +3,31 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, MailCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, IdCard, MailCheck, Sparkles } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import clsx from "clsx";
 import { AuthShell } from "./AuthShell";
 import { Stepper } from "./Stepper";
-import { IdentidadStep } from "./IdentidadStep";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
-import { Segmented } from "@/components/ui/Segmented";
 import { api, ApiError, mensajeError } from "@/lib/api";
 import { borrarPendiente, guardarPendiente, leerPendiente } from "@/lib/session";
+import { fechaLarga, formatearDni } from "@/lib/format";
 import { ERROR_TELEFONO, telefonoArValido } from "@/lib/telefono";
+import type { Cuenta } from "@/lib/types";
 
-const PASOS = ["Tus datos", "Email", "Identidad"];
+const PASOS = ["Identidad", "Tus datos", "Email"];
+
+const SEXO: Record<string, string> = { F: "Femenino", M: "Masculino", X: "X" };
+
+type PersonaRenaper = {
+  dni: string;
+  nombreCompleto: string;
+  sexo: "F" | "M" | "X";
+  fechaNacimiento: string | null;
+};
 
 function fuerza(pw: string) {
   let s = 0;
@@ -38,7 +47,10 @@ const slide = {
 export function RegistroView() {
   const router = useRouter();
   const [paso, setPaso] = useState(0);
-  const [form, setForm] = useState({ dni: "", sexo: "F" as "F" | "M" | "X", nombreCompleto: "", email: "", telefono: "", password: "" });
+  const [dni, setDni] = useState("");
+  const [persona, setPersona] = useState<PersonaRenaper | null>(null);
+  const [identidadToken, setIdentidadToken] = useState("");
+  const [form, setForm] = useState({ email: "", telefono: "", password: "" });
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -51,10 +63,10 @@ export function RegistroView() {
     const raf = requestAnimationFrame(() => {
       const p = leerPendiente();
       if (!p) return;
-      setForm((f) => ({ ...f, dni: p.dni }));
+      setDni(p.dni);
       setEmailMostrado(p.emailEnmascarado || "");
       setCodigoDemo(p.codigoDemo);
-      setPaso(1);
+      setPaso(2);
       setEspera(60);
     });
     return () => cancelAnimationFrame(raf);
@@ -68,12 +80,45 @@ export function RegistroView() {
 
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  function volverAEscribirDni() {
+    setPersona(null);
+    setIdentidadToken("");
+    setDni("");
+    setError(null);
+    setErrores({});
+  }
+
+  async function validarIdentidad(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const limpio = dni.replace(/\D/g, "");
+    if (!/^\d{7,9}$/.test(limpio)) {
+      setErrores({ dni: "Ingresá tu DNI (7 a 9 dígitos)" });
+      return;
+    }
+    setErrores({});
+    setEnviando(true);
+    try {
+      const r = await api<{ identidadToken: string; persona: PersonaRenaper }>("/auth/registro/identidad", {
+        method: "POST",
+        body: { dni: limpio },
+      });
+      setDni(limpio);
+      setPersona(r.persona);
+      setIdentidadToken(r.identidadToken);
+    } catch (err) {
+      if (err instanceof ApiError && err.campos) setErrores(err.campos);
+      else setError(mensajeError(err));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   async function enviarDatos(e: FormEvent) {
     e.preventDefault();
     setError(null);
     const faltan: Record<string, string> = {};
-    if (!/^\d{7,9}$/.test(form.dni.replace(/\D/g, ""))) faltan.dni = "Ingresá tu DNI (7 a 9 dígitos)";
-    if (form.nombreCompleto.trim().length < 5) faltan.nombreCompleto = "Ingresá tu nombre y apellido";
+    if (!identidadToken || !persona) faltan.email = "Volvé a validar tu DNI";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) faltan.email = "Ingresá un email válido";
     if (!telefonoArValido(form.telefono)) faltan.telefono = form.telefono.trim() ? ERROR_TELEFONO : "Ingresá tu teléfono";
     if (form.password.length < 10) faltan.password = "La contraseña debe tener al menos 10 caracteres";
@@ -81,14 +126,21 @@ export function RegistroView() {
     if (Object.keys(faltan).length) return;
     setEnviando(true);
     try {
-      const r = await api<{ codigoDemo?: string }>("/auth/registro", { method: "POST", body: form });
-      guardarPendiente({ dni: form.dni, emailEnmascarado: form.email, codigoDemo: r.codigoDemo });
+      const r = await api<{ codigoDemo?: string }>("/auth/registro", {
+        method: "POST",
+        body: { identidadToken, email: form.email, telefono: form.telefono, password: form.password },
+      });
+      guardarPendiente({ dni: persona!.dni, emailEnmascarado: form.email, codigoDemo: r.codigoDemo });
       setCodigoDemo(r.codigoDemo);
       setEmailMostrado(form.email);
       setEspera(60);
-      setPaso(1);
+      setPaso(2);
     } catch (err) {
-      if (err instanceof ApiError && err.campos) setErrores(err.campos);
+      if (err instanceof ApiError && err.code === "IDENTIDAD_VENCIDA") {
+        volverAEscribirDni();
+        setPaso(0);
+        setError(mensajeError(err));
+      } else if (err instanceof ApiError && err.campos) setErrores(err.campos);
       else setError(mensajeError(err));
     } finally {
       setEnviando(false);
@@ -100,9 +152,9 @@ export function RegistroView() {
     setError(null);
     setEnviando(true);
     try {
-      await api("/auth/email/verificar", { method: "POST", body: { dni: form.dni, codigo } });
+      const r = await api<{ cuenta: Cuenta }>("/auth/email/verificar", { method: "POST", body: { dni, codigo } });
       borrarPendiente();
-      setPaso(2);
+      router.push(r.cuenta?.identidadVerificada ? "/inicio" : "/identidad");
     } catch (err) {
       setError(mensajeError(err));
       setCodigo("");
@@ -114,7 +166,7 @@ export function RegistroView() {
   async function reenviar() {
     setError(null);
     try {
-      const r = await api<{ codigoDemo?: string }>("/auth/email/enviar-codigo", { method: "POST", body: { dni: form.dni } });
+      const r = await api<{ codigoDemo?: string }>("/auth/email/enviar-codigo", { method: "POST", body: { dni } });
       setCodigoDemo(r.codigoDemo);
       setEspera(60);
     } catch (err) {
@@ -127,38 +179,84 @@ export function RegistroView() {
   return (
     <AuthShell>
       <div className="mb-8">
-        {paso < 2 && (
-          <Link href="/" className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-ink">
-            <ArrowLeft className="size-4" /> Volver
-          </Link>
-        )}
+        <Link href="/" className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-ink">
+          <ArrowLeft className="size-4" /> Volver
+        </Link>
         <Stepper pasos={PASOS} actual={paso} />
       </div>
 
       <AnimatePresence mode="wait">
-        {paso === 0 && (
-          <motion.form key="datos" {...slide} onSubmit={enviarDatos} className="space-y-4" noValidate>
+        {paso === 0 && !persona && (
+          <motion.form key="identidad" {...slide} onSubmit={validarIdentidad} className="space-y-4" noValidate>
             <div className="mb-6">
+              <h1 className="text-[28px] font-semibold tracking-tight">Validá tu identidad</h1>
+              <p className="mt-1.5 text-slate-500">Ingresá tu DNI. Consultamos RENAPER para confirmar quién sos.</p>
+            </div>
+            <Field
+              label="DNI"
+              inputMode="numeric"
+              placeholder="Sin puntos"
+              value={dni}
+              onChange={(e) => setDni(e.target.value)}
+              error={errores.dni}
+              autoComplete="username"
+              autoFocus
+            />
+            {error && <Alert tone="error">{error}</Alert>}
+            <Button type="submit" size="lg" className="w-full" loading={enviando}>
+              {enviando ? "Consultando RENAPER…" : "Continuar"}
+            </Button>
+            <p className="pt-2 text-center text-sm text-slate-500">
+              ¿Ya tenés cuenta?{" "}
+              <Link href="/" className="font-semibold text-brand-600">
+                Ingresá
+              </Link>
+            </p>
+          </motion.form>
+        )}
+
+        {paso === 0 && persona && (
+          <motion.div key="persona" {...slide} className="space-y-4">
+            <div className="mb-2">
+              <h1 className="text-[28px] font-semibold tracking-tight">¿Sos vos?</h1>
+              <p className="mt-1.5 text-slate-500">Encontramos esta persona en RENAPER con el DNI {formatearDni(persona.dni)}.</p>
+            </div>
+            <div className="rounded-2xl border-2 border-brand-500 bg-brand-50/40 p-4">
+              <div className="flex items-start gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600 shadow-soft">
+                  <IdCard className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-base font-semibold text-ink">{persona.nombreCompleto}</p>
+                  <p className="mt-1 text-sm text-slate-500">DNI {formatearDni(persona.dni)}</p>
+                  <p className="text-sm text-slate-500">
+                    {SEXO[persona.sexo] || persona.sexo}
+                    {persona.fechaNacimiento ? ` · Nac. ${fechaLarga(persona.fechaNacimiento)}` : ""}
+                  </p>
+                </div>
+              </div>
+            </div>
+            {error && <Alert tone="error">{error}</Alert>}
+            <Button type="button" size="lg" className="w-full" onClick={() => setPaso(1)}>
+              Sí, soy yo
+            </Button>
+            <Button type="button" size="lg" variant="secondary" className="w-full" onClick={volverAEscribirDni}>
+              No, volver a escribir el DNI
+            </Button>
+          </motion.div>
+        )}
+
+        {paso === 1 && persona && (
+          <motion.form key="datos" {...slide} onSubmit={enviarDatos} className="space-y-4" noValidate>
+            <div className="mb-2">
               <h1 className="text-[28px] font-semibold tracking-tight">Creá tu cuenta</h1>
-              <p className="mt-1.5 text-slate-500">Usá los datos tal como figuran en tu DNI.</p>
+              <p className="mt-1.5 text-slate-500">El nombre ya lo tomamos de RENAPER. Completá cómo te contactamos y tu contraseña.</p>
             </div>
-            <Field label="DNI" inputMode="numeric" placeholder="Sin puntos" value={form.dni} onChange={set("dni")} error={errores.dni} autoComplete="username" />
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-medium text-slate-600">Sexo (como figura en el DNI)</span>
-              <Segmented
-                ariaLabel="Sexo"
-                value={form.sexo}
-                onChange={(v) => setForm((x) => ({ ...x, sexo: v }))}
-                options={[
-                  { value: "F", label: "Femenino" },
-                  { value: "M", label: "Masculino" },
-                  { value: "X", label: "X" },
-                ]}
-                className="w-full"
-              />
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="text-sm font-semibold text-ink">{persona.nombreCompleto}</p>
+              <p className="text-xs text-slate-500">DNI {formatearDni(persona.dni)}</p>
             </div>
-            <Field label="Nombre y apellido" value={form.nombreCompleto} onChange={set("nombreCompleto")} error={errores.nombreCompleto} autoComplete="name" />
-            <Field label="Email" type="email" value={form.email} onChange={set("email")} error={errores.email} autoComplete="email" />
+            <Field label="Email" type="email" value={form.email} onChange={set("email")} error={errores.email} autoComplete="email" autoFocus />
             <Field label="Teléfono" type="tel" inputMode="tel" placeholder="Ej.: 379 4123456" value={form.telefono} onChange={set("telefono")} error={errores.telefono} autoComplete="tel" />
             <div>
               <Field
@@ -188,16 +286,13 @@ export function RegistroView() {
             <Button type="submit" size="lg" className="w-full" loading={enviando}>
               Continuar
             </Button>
-            <p className="pt-2 text-center text-sm text-slate-500">
-              ¿Ya tenés cuenta?{" "}
-              <Link href="/" className="font-semibold text-brand-600">
-                Ingresá
-              </Link>
-            </p>
+            <button type="button" onClick={() => setPaso(0)} className="w-full text-center text-sm font-semibold text-brand-600">
+              Volver a la identidad
+            </button>
           </motion.form>
         )}
 
-        {paso === 1 && (
+        {paso === 2 && (
           <motion.form key="codigo" {...slide} onSubmit={verificarCodigo} className="space-y-6">
             <div>
               <span className="mb-5 flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -230,12 +325,6 @@ export function RegistroView() {
               )}
             </p>
           </motion.form>
-        )}
-
-        {paso === 2 && (
-          <motion.div key="identidad" {...slide}>
-            <IdentidadStep dni={form.dni} onListo={() => router.push("/inicio")} />
-          </motion.div>
         )}
       </AnimatePresence>
     </AuthShell>

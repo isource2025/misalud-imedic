@@ -61,10 +61,13 @@ const operador = z
 
 module.exports = {
   normalizarTelefonoAr,
+  registroIdentidad: z.object({ dni }),
   registro: z.object({
-    dni,
-    sexo: z.enum(['M', 'F', 'X'], { error: 'Elegí el sexo que figura en tu DNI' }),
-    nombreCompleto: z.string().trim().min(5, 'Ingresá tu nombre y apellido').max(200),
+    identidadToken: z
+      .string({ error: 'Validá tu identidad con tu DNI' })
+      .trim()
+      .min(16, 'Validá tu identidad con tu DNI')
+      .max(4000, 'Validá tu identidad con tu DNI'),
     email: z.email({ error: 'Email inválido' }).max(254),
     telefono,
     password
